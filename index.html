@@ -25,14 +25,51 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;font-family:-apple-system,Blin
 .pt{width:26px;padding:0;position:relative;overflow:hidden}
 .pt i{position:absolute;left:0;bottom:0;height:3px;background:#f5c400;width:0}
 .pt.locked{opacity:.45}
-#squad{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom, 0px) + 14px);transform:translateX(-50%);display:flex;gap:9px;
-  padding:7px 11px;border-radius:14px;background:rgba(32,31,29,.5)}
-.dot{width:10px;height:10px;border-radius:50%;background:#7d8fa0;border:1.5px solid #1f1e1c;box-sizing:border-box}
+#squad{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom, 0px) + 10px);transform:translateX(-50%);display:flex;gap:9px;
+  width:150px;height:44px;box-sizing:border-box;align-items:center;justify-content:center;padding:0 8px;border-radius:14px;background:rgba(32,31,29,.55);
+  pointer-events:auto;touch-action:none}
+#ordIcon{width:12px;font:700 12px/12px -apple-system,sans-serif;color:#f4f2ec;text-align:center;margin-right:1px}
+.dot{width:12px;height:12px;border-radius:50%;background:#7a92a8;border:1.5px solid #1f1e1c;box-sizing:border-box;flex:0 0 auto}
 .dot.me{background:#c9d3dc}
 .dot.dead{background:transparent;border-color:#8a877f}
-/* 1b 예약: 부상 점(주황) 1.5초 주기 깜빡임 — 1a에서는 클래스가 붙지 않는다 */
-.dot.wounded{background:#ff8a3c;animation:blink 1.5s steps(2,start) infinite}
-@keyframes blink{50%{opacity:.25}}
+.dot.empty{background:transparent;border:1.5px dashed #8a877f}
+/* 부상 = 주황 1.5초 주기(0.75초 켜짐 + 0.75초 꺼짐), 치료 중 = 주황 고정 + 흰 링 */
+.dot.wounded{background:#ff8a3c;animation:wblink 1.5s linear infinite}
+.dot.treat{background:#ff8a3c;box-shadow:0 0 0 2px #f4f2ec}
+@keyframes wblink{0%,49.9%{opacity:1}50%,100%{opacity:0}}
+#edge{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;box-shadow:inset 0 0 0 5px rgba(255,138,60,.9);opacity:0}
+#edge.on{animation:edgeb 2s ease-in-out infinite alternate}
+@keyframes edgeb{from{opacity:.15}to{opacity:1}}
+.ui-btn{position:absolute;border-radius:50%;border:2px solid rgba(244,242,236,.8);background:rgba(32,31,29,.78);color:#f4f2ec;padding:0;outline:none;
+  font:700 12px/1.2 -apple-system,"Apple SD Gothic Neo",sans-serif;pointer-events:auto;touch-action:none;-webkit-appearance:none;appearance:none}
+#ordMenu{position:absolute;left:0;top:0;right:0;bottom:0;display:none;pointer-events:auto;touch-action:none}
+#ordMenu.on{display:block}
+#ordMenu .ui-btn{width:64px;height:64px;margin:-32px 0 0 -32px}
+#ordMenu .ui-btn.lock{opacity:.35;border-style:dashed}
+#ordMenu.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+#holdBar{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top, 0px) + 42px);display:none;pointer-events:none;text-align:center}
+#holdBar.on{display:block}
+#holdBar.shake{animation:shake .3s}
+#holdTip{display:inline-block;padding:5px 10px;border-radius:10px;background:rgba(32,31,29,.75);font:600 12px/1.3 -apple-system,"Apple SD Gothic Neo",sans-serif}
+#holdBtns{margin-top:8px;display:flex;justify-content:center;gap:10px}
+#holdBtns button{position:static;border-radius:14px}
+#holdOk{width:112px;height:56px}
+#holdNo{width:56px;height:56px}
+#healBtn{position:absolute;width:136px;height:136px;border:0;background:transparent;padding:0;display:none;pointer-events:auto;touch-action:none;outline:none;-webkit-appearance:none;appearance:none}
+#healBtn.on{display:block}
+#healBtn span{display:flex;align-items:center;justify-content:center;width:112px;height:112px;margin:12px;border-radius:50%;box-sizing:border-box;
+  border:2px solid #f4f2ec;background:rgba(32,31,29,.78);color:#f4f2ec;font:700 15px/1.2 -apple-system,"Apple SD Gothic Neo",sans-serif}
+#clsChip{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom, 0px) + 62px);width:56px;height:44px;margin-left:-28px;border-radius:12px;display:none}
+#clsChip.on{display:block}
+#clsCards{position:absolute;left:0;top:0;right:0;bottom:0;display:none;pointer-events:auto;background:rgba(32,31,29,.25)}
+#clsCards.on{display:block}
+#clsBox{position:absolute;left:50%;top:38%;width:330px;margin-left:-165px;text-align:center}
+#clsTitle{display:inline-block;padding:5px 10px;border-radius:10px;background:rgba(32,31,29,.8);font:600 13px/1.3 -apple-system,"Apple SD Gothic Neo",sans-serif;margin-bottom:8px}
+#clsRow{display:flex;justify-content:center;gap:8px}
+#clsRow button{position:static;width:74px;height:88px;border-radius:12px}
+#clsRow button.sel{border-color:#f5c400;color:#f5c400}
+#clsRow button.lock{opacity:.35}
 #joyZone{position:absolute;left:0;bottom:0;width:50%;height:48%;pointer-events:auto;touch-action:none}
 #joyBase{position:absolute;width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;border:2px solid rgba(233,231,225,.45);
   background:rgba(32,31,29,.22);left:96px;top:0;pointer-events:none;box-sizing:border-box}
@@ -51,7 +88,6 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;font-family:-apple-system,Blin
   font:700 12px/1.15 -apple-system,"Apple SD Gothic Neo",sans-serif;pointer-events:auto;touch-action:none;padding:0;outline:none;-webkit-appearance:none;appearance:none}
 #gBtn.drag{border-color:#e9e7e1;background:rgba(32,31,29,.7)}
 #gBtn.none{opacity:.4}
-#healBtn{display:none}
 #toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top, 0px) + 46px);transform:translateX(-50%);padding:6px 12px;border-radius:12px;
   background:rgba(32,31,29,.72);font:600 13px/1.3 -apple-system,"Apple SD Gothic Neo",sans-serif;white-space:nowrap;opacity:0;transition:opacity .25s}
 #toast.on{opacity:1}
@@ -68,12 +104,17 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;font-family:-apple-system,Blin
     <div class="chip" id="ammo">탄 90</div>
   </div>
   <div id="toast"></div>
-  <div id="squad"><div class="dot me"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  <div id="edge"></div>
+  <div id="squad" aria-label="분대 명령"><span id="ordIcon">»</span><div class="dot me"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  <button id="clsChip" class="ui-btn" type="button">병과</button>
   <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
   <button id="fireBtn" type="button" aria-label="사격">사격<small id="fireSub">탭 조준 · 길게 연사</small></button>
   <button id="gBtn" type="button" aria-label="수류탄">수류탄<br><span id="gCnt">×1</span></button>
-  <!-- 1b 예약: 1초 길게 누르면 펼쳐지는 '바로 치료' 버튼. 1a에서는 FEATURES.heal=false 로 표시하지 않는다 -->
-  <button id="healBtn" type="button" aria-label="바로 치료">바로 치료</button>
+  <!-- 1b: 화면을 1초 길게 누르면 펼쳐지는 '바로 치료'(본인 부상 시 '구급 요청') 버튼 -->
+  <button id="healBtn" type="button" aria-label="바로 치료"><span id="healTxt">바로 치료</span></button>
+  <div id="ordMenu"><button class="ui-btn lock" type="button" data-o="lock">잠김</button><button class="ui-btn" type="button" data-o="follow">따라와</button><button class="ui-btn" type="button" data-o="hold">여기<br>지켜</button><button class="ui-btn" type="button" data-o="rally">집결</button><button class="ui-btn lock" type="button" data-o="lock">잠김</button></div>
+  <div id="holdBar"><div id="holdTip">지도를 탭해 지킬 지점 · 끌면 방향</div><div id="holdBtns"><button id="holdOk" class="ui-btn" type="button">확인</button><button id="holdNo" class="ui-btn" type="button">✕</button></div></div>
+  <div id="clsCards"><div id="clsBox"><div id="clsTitle">병과 선택</div><div id="clsRow"><button class="ui-btn" type="button" data-c="assault">돌격병</button><button class="ui-btn" type="button" data-c="medic">구급병</button><button class="ui-btn lock" type="button" data-c="lock">스나이퍼<br>잠김</button><button class="ui-btn lock" type="button" data-c="lock">포병<br>잠김</button></div></div></div>
   <div id="perf"></div>
 </div>
 <script>
@@ -97,7 +138,7 @@ function parseQuery() {
   return q;
 }
 var Q = parseQuery();
-var FEATURES = { heal: false, wounds: false, squadOrders: false, medic: false, sniper: false, artillery: false, promotion: false }; // 1b·1c 예약
+var FEATURES = { heal: true, wounds: true, squadOrders: true, medic: true, sniper: false, artillery: false, promotion: false }; // 1b 켜짐 · 1c 예약
 var TILE = 16, MW = 120, MH = 80, WORLD_W = MW * TILE, WORLD_H = MH * TILE;
 var STEP = 0.05;            // 20Hz
 var MAX_STEPS = 5;          // 프레임당 최대 sim 스텝(백로그 상한)
@@ -122,10 +163,22 @@ var NPC_PEEK_MIN = 0.6, NPC_PEEK_VAR = 0.8;          // (추가) NPC 엄폐 후 
 var GREN_START = 1, GREN_MIN = 30, GREN_MAX = 180, GREN_DRAG = 100, GREN_R = 55, GREN_DMG_C = 60, GREN_DMG_E = 20, GREN_COVER_MUL = 0.5, GREN_SUP = 1.5;
 var SUP_TK = Math.round(GREN_SUP / STEP);
 var EPS = 1e-9;
+/* 1b 수치(박비서 요청서 = 설계서 1b 섹션). 속도 배율은 1a+ 기본 속도(플레이어 48·NPC 38 px/s)에 적용 */
+var WOUND_BLEED = 600, WOUND_BLEED2 = 400, WOUND_HIT = 60, WOUND_KILL_DMG = 60, INSTA_DMG = 150, CRAWL = 0.3;
+var TREAT_R = 20, TREAT_BREAK = 28, TREAT_TK = 80, TREAT_HP = 60, GRACE_TK = 20;
+var ASSIST_R = 14, LIFT_TK = 20, ASSIST_SPD = 0.6, ASSIST_OFF = 6, ASSIST_ARRIVE = 20, ASSIST_STUCK = 200, CORPSE_TK = 400;
+var MEDIC_AMMO_FRAC = 0.4, MEDIC_DMG = 0.7, KIT_MAX = 3, KIT_REFILL_TK = 200, CLAIM_TK = 60;
+var DANGER_R = 60, EVAC_R = 70, EVAC_HIT_TK = 40, EVAC_MAX = 160, MEDIC_BACK = 24, MEDIC_FIRE_R = 90, MEDIC_LEASH = 120, MEDIC_HOLD_EX = 32;
+var MATE_WAIT = 60, MATE_R = 60;
+var COL_GAP = 22, COL_SIDE = 14, SPREAD_R0 = 28, SPREAD_R1 = 40, SQUAD_MIN_GAP = 18, BREAK_R = 96, RETURN_MUL = 1.15;
+var HOLD_R = 48, ORDER_ENG = 160, HOLD_RET = 16, HOLD_MIN_TK = 200, RESUME_TK = 600;
+var CHIP_WAIT = 60, CHIP_ENEMY_R = 120, SWITCH_TK = 60;
+var LONGPRESS_MS = 1000, LP_RING_MS = 300, LP_SLOP = 10, HEAL_IDLE_MS = 4000, HEAL_REOPEN_MS = 1000;
 
 /* 병사 상태기계 — 1b용 자리(부상·부축중·치료중)를 1a부터 확보 */
-var S = { IDLE: 0, MOVE: 1, FIRE: 2, COVER: 3, DEAD: 4, WOUNDED: 5, CARRIED: 6, HEALING: 7, EXPOSED: 8, RELOAD: 9 };
-var S_NAME = ['대기', '이동', '사격', '엄폐', '사망', '부상', '부축중', '치료중', '노출', '재장전']; // 사격=열린 곳 사격, 엄폐=숨김, 노출=엄폐에서 고개 내밈
+var S = { IDLE: 0, MOVE: 1, FIRE: 2, COVER: 3, DEAD: 4, WOUNDED: 5, CARRIED: 6, HEALING: 7, EXPOSED: 8, RELOAD: 9, TREATED: 10, TREATING: 11, ASSISTING: 12, ASSISTED: 13 };
+var S_NAME = ['대기', '이동', '사격', '엄폐', '사망', '부상', '부축중', '치료중', '노출', '재장전', '치료받음', '치료함', '부축함', '부축받음'];
+// 6·7(CARRIED·HEALING)은 1a 예약 번호로 남겨 둠. 1b는 10~13을 사용 // 사격=열린 곳 사격, 엄폐=숨김, 노출=엄폐에서 고개 내밈
 var SIDE_BLUE = 1, SIDE_RED = 2;
 
 /* ---------------- RNG (시드 고정, 상태에 저장) ---------------- */
@@ -267,38 +320,49 @@ function targetsAround(map, px, py, rad) {
 }
 
 /* ---------------- SIM: 상태 생성(직렬화 가능한 순수 데이터) ---------------- */
+function newUnit(id, side, squad, ctrl, cls, slot) {
+  var u = {
+    id: id, side: side, cls: cls, squad: squad, hp: 100, ammo: 0, ammoMax: 0,
+    state: S.IDLE, target: -1, order: 'squad',
+    x: 0, y: 0, px: 0, py: 0, dir: side === SIDE_BLUE ? 0 : 4, cd: 0, respawn: 0, ctrl: ctrl,
+    gx: 0, gy: 0, gk: -1, cv: 0, slot: slot, af: 0,
+    // 1a+ 전술 필드
+    mv: 0, fw: 0, fs: 0, rl: 0, sl: 0, pl: 0, sup: 0, aim: 0, at: -1, gr: ctrl ? GREN_START : 0, wait: 0, mm: 0, cx: 0, cy: 0, os: 0, ep: 0, stk: 0, pk: 0, da: 0,
+    // 1b: downs 부상 횟수, bleed 출혈 틱, grace 보호 틱, pr 치료·부축 상대, cl/clT 구급병 클레임, cb 나를 맡은 구급병, pg 치료 진행 틱,
+    // lift 들어올리기 틱, ax/ay 부축 목적지, ast 부축 정체 틱, lh 마지막 피격 틱, uc 미클레임 틱, am 플레이어 자동 치료 대상, pq 우선 대기 환자,
+    // ban/banT 클레임 금지, kit/kr 키트·보충 틱, fs2 이동 배율, brk 이탈, ncls 다음 병과, swT/swTo 병과 전환, safeT 칩 대기
+    downs: 0, bleed: 0, grace: 0, pr: -1, cl: -1, clT: 0, cb: -1, pg: 0, lift: 0, ax: 0, ay: 0, ast: 0, lh: -999, uc: 0, am: -1, pq: -1,
+    ban: -1, banT: 0, kit: 0, kr: 0, fs2: 1, brk: 0, lsc: 0, ncls: cls, swT: 0, swTo: '', safeT: 0
+  };
+  applyClass(u, cls);
+  return u;
+}
 function newState(opts) {
   var seed = opts.seed | 0, total = Math.max(10, Math.min(200, opts.units | 0 || DEFAULT_UNITS)), npc = opts.npc !== false;
   var st = {
-    v: 1, seed: seed, rng: (seed * 2654435761) | 0, tick: 0, playerId: 0,
-    units: [], squads: [],
+    v: 2, seed: seed, rng: (seed * 2654435761) | 0, tick: 0, playerId: 0,
+    units: [], squads: [], corpses: [],
     points: POINTS_DEF.map(function (p, i) { return { id: i, name: p.name, x: p.x, y: p.y, r: POINT_R, owner: 0, prog: 0, capBy: 0, nb: 0, nr: 0 }; }),
     crate: { x: 960, y: 618, r: CRATE_RADIUS, side: 0, timer: 0, ammo: 0 },
-    input: { mx: 0, my: 0, fire: false, taps: 0, gq: null }, grenades: [], gid: 0,
+    input: { mx: 0, my: 0, fire: false, taps: 0, gq: null, cmd: null, heal: 0, cls: null, sw: null }, grenades: [], gid: 0,
     stats: { shots: [0, 0, 0], kills: [0, 0, 0], deaths: [0, 0, 0], caps: [0, 0, 0], crateGiven: 0, dry: 0, respawns: 0,
       tapShots: 0, holdShots: 0, npcShots: 0, windows: 0, reloads: 0, reloadBlocked: 0, supBlocked: 0, npcBurstPlans: 0, npcSinglePlans: 0, npcHoldFire: 0,
-      coverSeeks: 0, bounds: 0, gThrown: 0, gBooms: 0, supHits: 0, lastThrowR: 0 }
+      coverSeeks: 0, bounds: 0, gThrown: 0, gBooms: 0, supHits: 0, lastThrowR: 0,
+      downs: [0, 0, 0], bleedouts: 0, treats: 0, treatStarts: 0, treatBreaks: 0, assists: 0, carryEnds: 0, evacs: 0, evacGiveups: 0, mateAssists: 0,
+      healCalls: 0, forcedClaims: 0, claimTimeouts: 0, kitRefills: 0, orders: 0, rejects: 0, reserves: 0, switches: 0, switchCancels: 0, woundBlocked: 0 }
   };
   var per = Math.floor(total / 2);
   function addSquad(side, isPlayer, count) {
-    var sq = { id: st.squads.length, side: side, members: [], lastOrder: { type: isPlayer ? 'follow' : 'capture', point: side === SIDE_BLUE ? 0 : 2 }, anchor: { x: BASES[side].x, y: BASES[side].y }, player: !!isPlayer };
+    var o0 = mkOrder('follow', BASES[side].x, BASES[side].y);
+    var sq = { id: st.squads.length, side: side, members: [], lastOrder: { type: isPlayer ? 'follow' : 'capture', point: side === SIDE_BLUE ? 0 : 2 }, anchor: { x: BASES[side].x, y: BASES[side].y }, player: !!isPlayer,
+      order: o0, prev: o0, rv: [], ld: -1, lm: -999, lt: -1, ltk: -999, hu: 0, hp: 0, rt: -1 };
     st.squads.push(sq);
     for (var k = 0; k < count; k++) {
-      var id = st.units.length, ctrl = isPlayer && k === 0 ? 1 : 0;
-      var u = {
-        id: id, side: side, cls: 'assault', squad: sq.id, hp: 100,
-        ammo: ctrl ? PLAYER_AMMO : NPC_AMMO, ammoMax: ctrl ? PLAYER_AMMO : NPC_AMMO,
-        state: S.IDLE, target: -1, order: isPlayer && !ctrl ? 'follow' : (ctrl ? 'player' : 'squad'),
-        x: 0, y: 0, px: 0, py: 0, dir: side === SIDE_BLUE ? 0 : 4, cd: 0, respawn: 0, ctrl: ctrl,
-        gx: 0, gy: 0, gk: -1, cv: 0, slot: k, af: 0,
-        // 1b 예약 필드(1a에서는 항상 기본값)
-        wound: 0, carrier: -1, carrying: -1, heal: 0,
-        // 1a+ 전술 필드: mv 이동중, fw 노출 남은 틱, fs 노출 중 발사 수, rl 재장전 틱, sl/pl 점사 계획, sup 제압 틱,
-        // aim 조준 링(초), at 조준 대상, gr 수류탄, wait 대치 시간, mm/cx/cy 엄폐 지점 이동, os 열린 곳 사격 횟수, ep 추정 p
-        mv: 0, fw: 0, fs: 0, rl: 0, sl: 0, pl: 0, sup: 0, aim: 0, at: -1, gr: ctrl ? GREN_START : 0, wait: 0, mm: 0, cx: 0, cy: 0, os: 0, ep: 0, stk: 0, pk: 0, da: 0
-      };
+      var ctrl = isPlayer && k === 0 ? 1 : 0, cls = count === 5 && k === 4 ? 'medic' : 'assault';   // 5인 분대의 5번째 = 구급병
+      var u = newUnit(st.units.length, side, sq.id, ctrl, cls, k);
+      u.order = isPlayer && !ctrl ? 'member' : (ctrl ? 'player' : 'squad');
       spawnAt(st, u);
-      st.units.push(u); sq.members.push(id);
+      st.units.push(u); sq.members.push(u.id);
     }
   }
   addSquad(SIDE_BLUE, true, 5);
@@ -320,7 +384,7 @@ function spawnAt(st, u) {
 }
 
 /* ---------------- SIM: 파생 캐시(상태가 아님 — 맵 시드로 재생성) ---------------- */
-var MAP = null, FIELDS = null, FOLLOW = { key: -1, f: null };
+var MAP = null, FIELDS = null, FOLLOW = { key: -1, f: null }, COMP = null, SQF = {};
 var hHead = new Int32Array(HW * HH), hNext = new Int32Array(256);
 function setupWorld(seed) {
   MAP = genMap(seed);
@@ -328,7 +392,15 @@ function setupWorld(seed) {
   POINTS_DEF.forEach(function (p) { FIELDS.push(buildField(MAP, targetsAround(MAP, p.x, p.y, POINT_R * 0.8))); });
   FIELDS.push(buildField(MAP, targetsAround(MAP, BASES[1].x, BASES[1].y, 40))); // 3: 회청 본진
   FIELDS.push(buildField(MAP, targetsAround(MAP, BASES[2].x, BASES[2].y, 40))); // 4: 적갈 본진
-  FOLLOW = { key: -1, f: null };
+  FOLLOW = { key: -1, f: null }; SQF = {};
+  // 연결 성분(도달 불가 지점 거부용)
+  COMP = new Int32Array(MW * MH); var cid = 0, q = new Int32Array(MW * MH);
+  for (var i = 0; i < MW * MH; i++) {
+    if (COMP[i] || !walkT(MAP.t[i])) continue;
+    cid++; var h = 0, t = 0; q[t++] = i; COMP[i] = cid;
+    while (h < t) { var c = q[h++], cx = c % MW, cy = (c / MW) | 0;
+      for (var k = 0; k < 4; k++) { var nx = cx + DX8[k], ny = cy + DY8[k]; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) continue; var ni = ny * MW + nx; if (COMP[ni] || !walkT(MAP.t[ni])) continue; COMP[ni] = cid; q[t++] = ni; } }
+  }
 }
 function tileAt(x, y) {
   var tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
@@ -368,6 +440,13 @@ function emit(e) { EVENTS.push(e); if (EVENTS.length > 400) EVENTS.splice(0, 200
 /* ---------------- SIM: 규칙 ---------------- */
 function chainOwner(st, ci) { return ci === 0 ? SIDE_BLUE : ci === 4 ? SIDE_RED : st.points[ci - 1].owner; }
 function capturable(st, pi, side) { var ci = pi + 1; return chainOwner(st, ci - 1) === side || chainOwner(st, ci + 1) === side; }
+/* 1b 상태 판정 */
+function isDown(u) { return u.state === S.WOUNDED || u.state === S.TREATED || u.state === S.ASSISTED; }
+function isBusy(u) { return u.state === S.TREATING || u.state === S.ASSISTING; }
+function isUp(u) { return u.state !== S.DEAD && !isDown(u); }
+function canAct(u) { return isUp(u) && !isBusy(u); }
+function baseSpeed(u) { return u.ctrl ? PLAYER_SPEED : NPC_SPEED; }   // 설계서 V → 1a+ 실제 속도(플레이어 48, NPC 38)
+function d2(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }
 var _cand = [];
 function findEnemy(st, u, range) {
   var r2 = range * range, cx0 = Math.max(0, ((u.x - range) / HASH) | 0), cx1 = Math.min(HW - 1, ((u.x + range) / HASH) | 0),
@@ -375,10 +454,10 @@ function findEnemy(st, u, range) {
   for (cy = cy0; cy <= cy1; cy++) for (cx = cx0; cx <= cx1; cx++) {
     for (j = hHead[cy * HW + cx]; j !== -1; j = hNext[j]) {
       var e = st.units[j];
-      if (e.side === u.side || e.state === S.DEAD) continue;
-      var dx = e.x - u.x, dy = e.y - u.y, d2 = dx * dx + dy * dy;
-      if (d2 > r2) continue;
-      _cand[n * 2] = d2; _cand[n * 2 + 1] = j; n++;
+      if (e.side === u.side || e.state === S.DEAD || isDown(e)) continue;   // 쓰러진 적은 표적으로 삼지 않음
+      var dx = e.x - u.x, dy = e.y - u.y, dd = dx * dx + dy * dy;
+      if (dd > r2) continue;
+      _cand[n * 2] = dd; _cand[n * 2 + 1] = j; n++;
     }
   }
   for (var k = 0; k < 4 && k < n; k++) {
@@ -390,6 +469,29 @@ function findEnemy(st, u, range) {
     if (los(u.x, u.y, c.x, c.y)) return c;
   }
   return null;
+}
+/* 반경 R 안 시야 있는 적(서 있는) 수 */
+function enemiesNear(st, x, y, R, side, needLos) {
+  var cx0 = Math.max(0, ((x - R) / HASH) | 0), cx1 = Math.min(HW - 1, ((x + R) / HASH) | 0),
+      cy0 = Math.max(0, ((y - R) / HASH) | 0), cy1 = Math.min(HH - 1, ((y + R) / HASH) | 0), cx, cy, j, n = 0, R2 = R * R;
+  for (cy = cy0; cy <= cy1; cy++) for (cx = cx0; cx <= cx1; cx++) for (j = hHead[cy * HW + cx]; j !== -1; j = hNext[j]) {
+    var e = st.units[j];
+    if (e.side === side || !isUp(e)) continue;
+    var dx = e.x - x, dy = e.y - y;
+    if (dx * dx + dy * dy > R2) continue;
+    if (needLos && !los(x, y, e.x, e.y)) continue;
+    n++;
+  }
+  return n;
+}
+function nearestEnemy(st, x, y, R, side) {
+  var best = null, bd = R * R;
+  for (var i = 0; i < st.units.length; i++) {
+    var e = st.units[i]; if (e.side === side || !isUp(e)) continue;
+    var dx = e.x - x, dy = e.y - y, dd = dx * dx + dy * dy;
+    if (dd < bd) { bd = dd; best = e; }
+  }
+  return best;
 }
 /* 엄폐: 건물·산울타리 타일 사각형까지의 최단거리 ≤ 24px */
 function coverDist(x, y) {
@@ -428,6 +530,112 @@ function tryMove(u, dx, dy) {
   if (u.x < 4) u.x = 4; if (u.y < 4) u.y = 4; if (u.x > WORLD_W - 4) u.x = WORLD_W - 4; if (u.y > WORLD_H - 4) u.y = WORLD_H - 4;
   return Math.abs(u.x - ox) + Math.abs(u.y - oy);
 }
+/* 국소 BFS(타일, 8방향) — 경로거리·우회 이동용. 결과는 스크래치 버퍼(다음 호출 전까지 유효) */
+var LB = { R: 16, W: 33, d: new Int16Array(33 * 33), q: new Int32Array(33 * 33), ox: 0, oy: 0 };
+function localBFS(tx, ty, R, out) {
+  var W = 2 * R + 1, ox = tx - R, oy = ty - R, d = out.d, q = out.q, h = 0, t = 0, i;
+  d.fill(-1); out.ox = ox; out.oy = oy; out.W = W; out.R = R;
+  if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return out;
+  d[R * W + R] = 0; q[t++] = R * W + R;
+  while (h < t) {
+    var c = q[h++], cx = c % W, cy = (c / W) | 0, cd = d[c];
+    for (var k = 0; k < 8; k++) {
+      var nx = cx + DX8[k], ny = cy + DY8[k];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= W) continue;
+      var gx = ox + nx, gy = oy + ny;
+      if (gx < 0 || gy < 0 || gx >= MW || gy >= MH || !walkT(MAP.t[gy * MW + gx])) continue;
+      if (k >= 4 && (!walkT(MAP.t[(oy + cy) * MW + gx]) || !walkT(MAP.t[gy * MW + ox + cx]))) continue; // 대각선 모서리 통과 금지
+      var ni = ny * W + nx; if (d[ni] !== -1) continue;
+      d[ni] = cd + 1; q[t++] = ni;
+    }
+  }
+  return out;
+}
+var DX8 = [1, -1, 0, 0, 1, 1, -1, -1], DY8 = [0, 0, 1, -1, 1, -1, 1, -1];
+/* 국소 BFS 결과 캐시(맵이 고정이라 시작 타일만으로 결정 → 결정성 영향 없음), 최근 24개 */
+var BFSC = { keys: [], vals: [] };
+function cachedBFS(tx, ty) {
+  var key = ty * MW + tx, i = BFSC.keys.indexOf(key);
+  if (i >= 0) { var v = BFSC.vals[i]; if (i > 0) { BFSC.keys.splice(i, 1); BFSC.vals.splice(i, 1); BFSC.keys.unshift(key); BFSC.vals.unshift(v); } return v; }
+  var o = BFSC.vals.length >= 24 ? BFSC.vals.pop() : { d: new Int16Array(33 * 33), q: LB.q, ox: 0, oy: 0, W: 33, R: 16 };
+  if (BFSC.keys.length >= 24) BFSC.keys.pop();
+  localBFS(tx, ty, 16, o); BFSC.keys.unshift(key); BFSC.vals.unshift(o);
+  return o;
+}
+function bfsAt(b, x, y) { var lx = Math.floor(x / TILE) - b.ox, ly = Math.floor(y / TILE) - b.oy; if (lx < 0 || ly < 0 || lx >= b.W || ly >= b.W) return -1; return b.d[ly * b.W + lx]; }
+function gradNext(b, x, y) {
+  var lx = Math.floor(x / TILE) - b.ox, ly = Math.floor(y / TILE) - b.oy;
+  if (lx < 0 || ly < 0 || lx >= b.W || ly >= b.W) return null;
+  var cur = b.d[ly * b.W + lx]; if (cur <= 0) return null;
+  var best = cur, bx = -1, by = -1;
+  for (var k = 0; k < 8; k++) {
+    var nx = lx + DX8[k], ny = ly + DY8[k]; if (nx < 0 || ny < 0 || nx >= b.W || ny >= b.W) continue;
+    var v = b.d[ny * b.W + nx]; if (v >= 0 && v < best) { best = v; bx = nx; by = ny; }
+  }
+  if (bx < 0) return null;
+  return [(b.ox + bx + 0.5) * TILE, (b.oy + by + 0.5) * TILE];
+}
+/* 목표까지 이동(시야선이 막히면 국소 BFS 경사 따라 우회) */
+function stepToward(st, u, tx, ty, speed) {
+  var dx = tx - u.x, dy = ty - u.y, d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 0.5) return 0;
+  var mx = dx, my = dy;
+  if (d > 20 && !los(u.x, u.y, tx, ty)) {
+    var g = gradNext(cachedBFS(Math.floor(tx / TILE), Math.floor(ty / TILE)), u.x, u.y);
+    if (g) { mx = g[0] - u.x; my = g[1] - u.y; }
+  }
+  var m = Math.sqrt(mx * mx + my * my); if (m < 0.01) return 0;
+  var s = Math.min(d, speed * STEP);
+  var mv = tryMove(u, mx / m * s, my / m * s);
+  u.dir = dirOf(mx, my); if (mv > 0.3) u.mv = 1;
+  return mv;
+}
+/* ---- 피해·부상·사망 ---- */
+function unlink(st, u) {
+  if (u.pr >= 0) {
+    var p = st.units[u.pr];
+    if (p.pr === u.id) {
+      p.pr = -1;
+      if (p.state === S.TREATED || p.state === S.ASSISTED) p.state = S.WOUNDED;           // 환자: 출혈 재개
+      else if (p.state === S.TREATING || p.state === S.ASSISTING) { p.state = S.IDLE; p.lift = 0; p.pg = 0; } // 구급병·부축자: 대기
+    }
+    u.pr = -1;
+  }
+  if (u.cl >= 0) { var q = st.units[u.cl]; if (q.cb === u.id) q.cb = -1; u.cl = -1; }
+  if (u.cb >= 0) { var m = st.units[u.cb]; if (m.cl === u.id) m.cl = -1; u.cb = -1; }
+  u.lift = 0; u.pg = 0;
+}
+function wound(st, t) {
+  unlink(st, t);
+  t.hp = 0; t.state = S.WOUNDED; t.bleed = t.downs === 0 ? WOUND_BLEED : WOUND_BLEED2; t.downs++;
+  t.target = -1; t.fw = 0; t.rl = 0; t.sup = 0; t.mm = 0; t.sl = 0; t.uc = 0; t.am = -1; t.swT = 0; t.aim = 0;
+  st.stats.downs[t.side]++;
+  emit({ k: 'DOWN', id: t.id, s: t.side, x: t.x, y: t.y, n: t.downs, bleed: t.bleed });
+}
+function die(st, t, src) {
+  var wasDown = isDown(t);
+  unlink(st, t);
+  t.hp = 0; t.state = S.DEAD; t.target = -1; t.respawn = t.ctrl ? 5 : 7; t.fw = 0; t.rl = 0; t.sup = 0; t.mm = 0; t.bleed = 0; t.am = -1; t.swT = 0;
+  st.stats.kills[src ? src.side : 3 - t.side]++; st.stats.deaths[t.side]++;
+  if (wasDown && !src) st.stats.bleedouts++;
+  st.corpses.push({ x: Math.round(t.x * 10) / 10, y: Math.round(t.y * 10) / 10, s: t.side, d: t.dir, c: t.cls === 'medic' ? 1 : 0, t: 0 });
+  if (st.corpses.length > 160) st.corpses.shift();
+  emit({ k: 'DEAD', id: t.id, s: t.side, x: t.x, y: t.y });
+}
+/* 모든 피해의 입구: 부상(≤0 & <150) / 즉사(≥150) / 쓰러진 병사 피격(출혈 −60틱, 60 이상이면 사망) */
+function applyDamage(st, t, dmg, src) {
+  if (t.state === S.DEAD) return;
+  t.lh = st.tick;
+  if (t.grace > 0) return;                                   // 치료 직후 1초 보호
+  if (isDown(t)) {
+    t.bleed -= WOUND_HIT;
+    if (dmg >= WOUND_KILL_DMG || t.bleed <= 0) die(st, t, src);
+    return;
+  }
+  t.hp -= dmg;
+  if (t.hp <= 0) { if (dmg >= INSTA_DMG) die(st, t, src); else wound(st, t); }
+}
+function kill(st, t, killer) { die(st, t, killer); }
 function shoot(st, u, t, mode, aimed) {
   var am = u.ammo;
   u.ammo--; st.stats.shots[u.side]++;
@@ -439,19 +647,13 @@ function shoot(st, u, t, mode, aimed) {
     hit = rnd(st) < p;
     x2 = t.x + (hit ? 0 : (rnd(st) - 0.5) * 22 * spread); y2 = t.y + (hit ? 0 : (rnd(st) - 0.5) * 22 * spread);
     u.dir = dirOf(dx, dy);
-    if (hit) { t.hp -= DMG; if (t.hp <= 0) kill(st, t, u); }
+    if (hit) applyDamage(st, t, DMG * (u.cls === 'medic' ? MEDIC_DMG : 1), u);
   } else {
     var a = u.dir * Math.PI / 4 + (mode === 2 ? (rnd(st) - 0.5) * 0.14 * spread : 0), ca = Math.cos(a), sa = Math.sin(a), s;
     for (s = 8; s <= 200; s += 8) if (blocksSight(u.x + ca * s, u.y + sa * s)) break;
     x2 = u.x + ca * s; y2 = u.y + sa * s;
   }
-  emit({ k: 'tr', x1: u.x, y1: u.y, x2: x2, y2: y2, s: u.side, h: hit ? 1 : 0, id: u.id, p: p, m: mode, a: aimed ? 1 : 0, am: am, pl: u.pl, tk: st.tick, sp: spread, ep: u.ep, da: u.da, fs: u.fs, cv: u.cv });
-}
-function kill(st, t, killer) {
-  // 1a: 체력 0 → 사망. 1b에서 FEATURES.wounds가 켜지면 여기서 S.WOUNDED로 전환한다.
-  t.hp = 0; t.state = S.DEAD; t.target = -1; t.respawn = t.ctrl ? 5 : 7; t.fw = 0; t.rl = 0; t.sup = 0; t.mm = 0;
-  st.stats.kills[killer.side]++; st.stats.deaths[t.side]++;
-  emit({ k: 'die', x: t.x, y: t.y, s: t.side, id: t.id });
+  emit({ k: 'tr', T: 'SHOT', x1: u.x, y1: u.y, x2: x2, y2: y2, s: u.side, h: hit ? 1 : 0, id: u.id, p: p, m: mode, a: aimed ? 1 : 0, am: am, pl: u.pl, tk: st.tick, sp: spread, ep: u.ep, da: u.da, fs: u.fs, cv: u.cv });
 }
 /* 사격 주기: 노출 1.2초(최대 3발) → 강제 재장전 0.4초(숨김) */
 function startWindow(st, u) {
@@ -471,14 +673,15 @@ function reloadTick(st, u) {
   }
 }
 function inWindow(u) { return u.state === S.EXPOSED || u.state === S.FIRE; }
-/* 가까운 엄폐 지점 찾기(쏠 수 있는 시야가 남는 곳 우선) */
-function seekCover(st, u, e, R) {
+/* 가까운 엄폐 지점 찾기(쏠 수 있는 시야가 남는 곳 우선). lim: {x,y,r} 안으로 제한(HOLD) */
+function seekCover(st, u, e, R, lim) {
   var tx0 = Math.floor(u.x / TILE), ty0 = Math.floor(u.y / TILE), n = Math.ceil(R / TILE), bs = 1e9, bx = 0, by = 0, ox, oy;
   for (oy = -n; oy <= n; oy++) for (ox = -n; ox <= n; ox++) {
     var tx = tx0 + ox, ty = ty0 + oy;
     if (tx < 0 || ty < 0 || tx >= MW || ty >= MH || !walkT(MAP.t[ty * MW + tx])) continue;
     var cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE, dx = cx - u.x, dy = cy - u.y, dd = Math.sqrt(dx * dx + dy * dy);
     if (dd > R || dd >= bs) continue;
+    if (lim && (cx - lim.x) * (cx - lim.x) + (cy - lim.y) * (cy - lim.y) > lim.r * lim.r) continue;
     if (coverDist(cx, cy) > 14) continue;
     var s = dd + (e && !los(cx, cy, e.x, e.y) ? 40 : 0);
     if (s < bs) { bs = s; bx = cx; by = cy; }
@@ -489,7 +692,7 @@ function seekCover(st, u, e, R) {
 }
 /* 엄폐에서 오래 대치하면 목표 쪽 다음 엄폐로 약진 */
 function bound(st, u) {
-  var f = u.gk === -2 ? getFollowField(st) : (u.gk >= 0 ? FIELDS[u.gk] : null);
+  var f = u.gk >= 0 ? FIELDS[u.gk] : null;
   if (!f) return false;
   var tx0 = Math.floor(u.x / TILE), ty0 = Math.floor(u.y / TILE), cur = f.dist[ty0 * MW + tx0], bs = 1e9, bx = 0, by = 0, ox, oy;
   if (cur === 65535 || cur < 4) return false;
@@ -544,20 +747,360 @@ function resupplyTarget(st, u) {
   }
   return { k: u.side === SIDE_BLUE ? 3 : 4, x: b.x, y: b.y, crate: 0 };
 }
+
+/* ======================= 1b: 분대 명령(Order) ======================= */
+function reactDelay(id) { return (id * 7 + 3) % 11; }           // 병사별 반응 지연 0~10틱(id 해시 고정)
+function effOrder(st, sq, u) { return st.tick >= sq.order.tick + reactDelay(u.id) ? sq.order : sq.prev; }
+function mkOrder(type, x, y, face) {
+  return { type: type, seq: 0, tick: 0, x: Math.round(x), y: Math.round(y), r: type === 'hold' ? HOLD_R : 0,
+    face: (face === undefined || face === null) ? -9 : Math.round(face * 1000) / 1000, eng: ORDER_ENG, auto: 0 };
+}
+function setOrder(st, sq, o) {
+  sq.prev = sq.order; o.seq = sq.order.seq + 1; o.tick = st.tick; sq.order = o; sq.rv = [];
+  if (o.type === 'hold') reserveCover(st, sq);
+  st.stats.orders++;
+  emit({ k: 'ORDER', sq: sq.id, type: o.type, seq: o.seq, x: o.x, y: o.y, auto: o.auto });
+}
+function reachable(st, x, y, fx, fy) {
+  var a = Math.floor(y / TILE) * MW + Math.floor(x / TILE), b = Math.floor(fy / TILE) * MW + Math.floor(fx / TILE);
+  if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H || !walkT(MAP.t[a])) return false;
+  return COMP[a] === COMP[b] && COMP[a] > 0;
+}
+function leaderOf(st, sq) { if (sq.player) return st.units[st.playerId]; return sq.ld >= 0 ? st.units[sq.ld] : null; }
+function pickLeader(st, sq) {
+  var i, u;
+  for (i = 0; i < sq.members.length; i++) { u = st.units[sq.members[i]]; if (u.cls !== 'medic' && canAct(u)) return u.id; }
+  for (i = 0; i < sq.members.length; i++) { u = st.units[sq.members[i]]; if (canAct(u)) return u.id; }
+  return -1;
+}
+/* HOLD: 반경 안 엄폐 타일 1인 1타일 예약(점수 = 적 방향 가림 + 지점 거리 + face 가산) */
+function reserveCover(st, sq) {
+  var o = sq.order, R = o.r, tx0 = Math.floor((o.x - R) / TILE), ty0 = Math.floor((o.y - R) / TILE), tx1 = Math.floor((o.x + R) / TILE), ty1 = Math.floor((o.y + R) / TILE);
+  var fdx = 0, fdy = 0, has = false;
+  if (o.face !== -9) { fdx = Math.cos(o.face); fdy = Math.sin(o.face); has = true; }
+  else { var e = nearestEnemy(st, o.x, o.y, 320, sq.side); if (e) { var ex = e.x - o.x, ey = e.y - o.y, el = Math.sqrt(ex * ex + ey * ey) || 1; fdx = ex / el; fdy = ey / el; has = true; } }
+  var cand = [], tx, ty;
+  for (ty = ty0; ty <= ty1; ty++) for (tx = tx0; tx <= tx1; tx++) {
+    if (tx < 0 || ty < 0 || tx >= MW || ty >= MH || !walkT(MAP.t[ty * MW + tx])) continue;
+    var cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE, dx = cx - o.x, dy = cy - o.y, dd = Math.sqrt(dx * dx + dy * dy);
+    if (dd > R || coverDist(cx, cy) > 14) continue;
+    var sc = 0.5 * dd / R;
+    if (has) {
+      if (!los(cx, cy, cx + fdx * 40, cy + fdy * 40)) sc -= 1;               // 적(정면) 방향이 가려짐
+      if (o.face !== -9 && dd > 1) sc -= 0.3 * (dx * fdx + dy * fdy) / dd;  // face 쪽 가산
+    }
+    cand.push([sc, ty * MW + tx]);
+  }
+  cand.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+  sq.rv = [];
+  var used = 0;
+  for (var k = 0; k < sq.members.length; k++) {
+    var u = st.units[sq.members[k]];
+    if (u.ctrl || !isUp(u) || used >= cand.length) { sq.rv.push(-1); continue; }
+    sq.rv.push(cand[used++][1]);
+  }
+  st.stats.reserves++;
+}
+/* 병사의 명령 슬롯 좌표 */
+function orderSlot(st, sq, u, o) {
+  var L = leaderOf(st, sq), k = 0, n = 0, i, x, y, m;
+  for (i = 0; i < sq.members.length; i++) { m = st.units[sq.members[i]]; if ((L && m.id === L.id) || m.cls === 'medic') continue; n++; if (m.id === u.id) k = n; }
+  var med = u.cls === 'medic';
+  if (o.type === 'follow') {
+    if (!L) return [u.x, u.y];
+    var fa = L.dir * Math.PI / 4, fx = Math.cos(fa), fy = Math.sin(fa), moving = st.tick - sq.lm < 10;
+    if (med) { x = L.x - fx * MEDIC_BACK; y = L.y - fy * MEDIC_BACK; }
+    else if (moving) { var back = COL_GAP * k, sd = (k % 2 ? COL_SIDE : -COL_SIDE); x = L.x - fx * back - fy * sd; y = L.y - fy * back + fx * sd; }
+    else { var a = fa + Math.PI + (k - (n + 1) / 2) * (Math.PI * 2 / Math.max(3, n + 1)), rr = SPREAD_R0 + (k % 2 ? 0 : SPREAD_R1 - SPREAD_R0); x = L.x + Math.cos(a) * rr; y = L.y + Math.sin(a) * rr; }
+    if (!walkPx(x, y)) { x = L.x; y = L.y; }
+    return [x, y];
+  }
+  if (o.type === 'hold') {
+    var idx = sq.members.indexOf(u.id), t = sq.rv && idx >= 0 && idx < sq.rv.length ? sq.rv[idx] : -1;
+    if (t >= 0 && !med) return [(t % MW + 0.5) * TILE, (Math.floor(t / MW) + 0.5) * TILE];
+    var cnt = Math.max(1, sq.members.length), aa = idx / cnt * Math.PI * 2, r2 = med ? o.r * 0.3 : o.r * 0.6;
+    x = o.x + Math.cos(aa) * r2; y = o.y + Math.sin(aa) * r2;
+    if (!walkPx(x, y)) { x = o.x; y = o.y; }
+    return [x, y];
+  }
+  // rally
+  var ia = sq.members.indexOf(u.id), ang = ia / Math.max(1, sq.members.length) * Math.PI * 2, rad = ia % 2 ? SPREAD_R1 : SPREAD_R0;
+  x = o.x + Math.cos(ang) * rad; y = o.y + Math.sin(ang) * rad;
+  if (!walkPx(x, y)) { x = o.x; y = o.y; }
+  return [x, y];
+}
+function squadField(sq) {
+  var c = SQF[sq.id];
+  if (!c || c.key !== sq.lt) {
+    if (!c) c = SQF[sq.id] = { key: -1, d: new Int16Array(25 * 25), q: new Int32Array(25 * 25), ox: 0, oy: 0, W: 25, R: 12 };
+    c.key = sq.lt;
+    localBFS(sq.lt % MW, Math.floor(sq.lt / MW), 12, c);
+  }
+  return c;
+}
+function updateSquads(st) {
+  for (var si = 0; si < st.squads.length; si++) {
+    var sq = st.squads[si], L;
+    if (sq.player) {
+      var pl = st.units[st.playerId], c = st.input.cmd;
+      if (c) {
+        st.input.cmd = null;
+        if ((c.seq | 0) !== sq.order.seq) {
+          if (c.type === 'hold' && !reachable(st, +c.x, +c.y, pl.x, pl.y)) { st.stats.rejects++; emit({ k: 'ORDER_REJECT', x: c.x, y: c.y }); }
+          else if (c.type === 'hold') setOrder(st, sq, mkOrder('hold', +c.x, +c.y, c.face));
+          else if (c.type === 'rally') setOrder(st, sq, mkOrder('rally', pl.x, pl.y));
+          else if (c.type === 'follow') setOrder(st, sq, mkOrder('follow', pl.x, pl.y));
+        }
+      }
+      if (pl.state === S.DEAD && sq.order.type === 'follow') { var ho = mkOrder('hold', pl.x, pl.y); ho.auto = 1; setOrder(st, sq, ho); }
+      if (sq.order.auto && pl.state !== S.DEAD && sq.rt >= 0 && st.tick - sq.rt <= RESUME_TK && d2(pl, sq.order) <= 64 * 64) setOrder(st, sq, mkOrder('follow', pl.x, pl.y));
+      if (pl.mv) sq.lm = st.tick;
+      L = pl;
+    } else {
+      if (sq.ld < 0 || !canAct(st.units[sq.ld]) || st.units[sq.ld].cls === 'medic') sq.ld = pickLeader(st, sq);
+      L = sq.ld >= 0 ? st.units[sq.ld] : null;
+      if (L && L.mv) sq.lm = st.tick;
+      if ((st.tick + sq.id) % 40 === 0 && sq.lastOrder) {
+        if (sq.order.type === 'hold') {
+          if (st.tick >= sq.hu) {
+            var hp = st.points[sq.hp];
+            if (hp.owner !== sq.side || enemiesNear(st, hp.x, hp.y, 200, sq.side, false) === 0) setOrder(st, sq, mkOrder('follow', L ? L.x : hp.x, L ? L.y : hp.y));
+          }
+        } else if (sq.lastOrder.type === 'defend' || sq.lastOrder.type === 'hold') {
+          var p = st.points[sq.lastOrder.point];
+          if (p.owner === sq.side && enemiesNear(st, p.x, p.y, 200, sq.side, false) > 0) { sq.hp = p.id; sq.hu = st.tick + HOLD_MIN_TK; setOrder(st, sq, mkOrder('hold', p.x, p.y)); }
+        }
+      }
+    }
+    if (L && isUp(L)) {
+      var lt = Math.floor(L.y / TILE) * MW + Math.floor(L.x / TILE);
+      if (lt !== sq.lt && st.tick - sq.ltk >= 5) { sq.lt = lt; sq.ltk = st.tick; }   // 분대장 타일 BFS 최대 4Hz
+    }
+    if (sq.order.type === 'hold' && (st.tick + sq.id) % 20 === 0) reserveCover(st, sq);
+  }
+}
+/* ======================= 1b: 구급·부축 ======================= */
+function startTreat(st, m, p) {
+  if (p.pr >= 0) unlink(st, p);
+  m.state = S.TREATING; p.state = S.TREATED; m.pr = p.id; p.pr = m.id; m.pg = 0;
+  m.target = -1; m.fw = 0; m.rl = 0; m.mm = 0; m.am = -1;
+  if (m.cl !== p.id) { if (m.cl >= 0 && st.units[m.cl].cb === m.id) st.units[m.cl].cb = -1; m.cl = p.id; }
+  p.cb = m.id;
+  st.stats.treatStarts++;
+}
+function startAssist(st, c, p, tx, ty) {
+  c.state = S.ASSISTING; p.state = S.ASSISTED; c.pr = p.id; p.pr = c.id; c.lift = LIFT_TK; c.ax = tx; c.ay = ty; c.ast = 0;
+  c.target = -1; c.fw = 0; c.rl = 0; c.mm = 0;
+  st.stats.assists++;
+  emit({ k: 'CARRY_START', id: c.id, p: p.id, x: tx, y: ty });
+}
+/* 후송 목적지: 160px 안 엄폐(위협 시야 밖) 또는 우군 거점 */
+function evacTarget(st, p) {
+  var threat = nearestEnemy(st, p.x, p.y, 260, p.side), best = null, bs = 1e9, R = EVAC_MAX;
+  var tx0 = Math.floor((p.x - R) / TILE), ty0 = Math.floor((p.y - R) / TILE), n = Math.ceil(2 * R / TILE), ox, oy;
+  for (oy = 0; oy <= n; oy += 1) for (ox = 0; ox <= n; ox += 1) {
+    var tx = tx0 + ox, ty = ty0 + oy;
+    if (tx < 0 || ty < 0 || tx >= MW || ty >= MH || !walkT(MAP.t[ty * MW + tx])) continue;
+    var cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE, dx = cx - p.x, dy = cy - p.y, dd = Math.sqrt(dx * dx + dy * dy);
+    if (dd > R || dd < 24 || dd >= bs) continue;
+    if (COMP[ty * MW + tx] !== COMP[Math.floor(p.y / TILE) * MW + Math.floor(p.x / TILE)]) continue;
+    if (coverDist(cx, cy) > 14) continue;
+    if (threat && los(threat.x, threat.y, cx, cy)) continue;
+    bs = dd; best = [cx, cy];
+  }
+  for (var i = 0; i < 3; i++) {
+    var pt = st.points[i]; if (pt.owner !== p.side) continue;
+    var pd = Math.sqrt(d2(pt, p)); if (pd > R || pd < 24 || pd >= bs) continue;
+    if (threat && los(threat.x, threat.y, pt.x, pt.y)) continue;
+    bs = pd; best = [pt.x, pt.y];
+  }
+  return best;
+}
+function danger(st, p) { return Math.min(1, enemiesNear(st, p.x, p.y, DANGER_R, p.side, true)); }
+function needEvac(st, p) { return enemiesNear(st, p.x, p.y, EVAC_R, p.side, true) > 0 || st.tick - p.lh <= EVAC_HIT_TK; }
+function squadAnchor(st, u) {
+  var sq = st.squads[u.squad], o = effOrder(st, sq, u);
+  if (o.type !== 'follow') return { x: o.x, y: o.y, r: o.type === 'hold' ? o.r + MEDIC_HOLD_EX : MEDIC_LEASH };
+  var L = leaderOf(st, sq);
+  if (L && L.id !== u.id && L.state !== S.DEAD) return { x: L.x, y: L.y, r: MEDIC_LEASH };
+  return { x: u.x, y: u.y, r: MEDIC_LEASH };
+}
+function claim(st, m, p, force) {
+  if (p.cb >= 0 && p.cb !== m.id) { var o = st.units[p.cb]; if (o.cl === p.id) o.cl = -1; }
+  if (m.cl >= 0 && m.cl !== p.id && st.units[m.cl].cb === m.id) st.units[m.cl].cb = -1;
+  m.cl = p.id; m.clT = st.tick; p.cb = m.id;
+  if (force) st.stats.forcedClaims++;
+}
+/* 구급병 판단(5Hz). 구조를 맡으면 true */
+function medicThink(st, u) {
+  if (u.cls !== 'medic' || !canAct(u)) return false;
+  if (u.pq >= 0) { var q = st.units[u.pq]; u.pq = -1; if (q.side === u.side && (q.state === S.WOUNDED || q.state === S.ASSISTED)) claim(st, u, q, true); }
+  if (u.kit <= 0) return false;
+  var A = squadAnchor(st, u), tgt = u.cl >= 0 ? st.units[u.cl] : null;
+  if (!tgt) {
+    var MB = cachedBFS(Math.floor(u.x / TILE), Math.floor(u.y / TILE)), best = null, bsc = -1e9;
+    for (var i = 0; i < st.units.length; i++) {
+      var p = st.units[i];
+      if (p.side !== u.side || p.state !== S.WOUNDED || p.id === u.id) continue;
+      if (p.cb >= 0 && p.cb !== u.id) continue;
+      if (u.ban === p.id && st.tick < u.banT) continue;
+      if (d2(p, A) > A.r * A.r) continue;                       // 기준점에서 120px(HOLD는 반경+32) 밖은 맡지 않음
+      var steps = bfsAt(MB, p.x, p.y); if (steps < 0) continue;
+      var sc = 100 - steps * TILE / 4 + (p.squad === u.squad ? 20 : 0) + (p.ctrl ? 50 : 0) + (p.bleed < 200 ? 30 : 0) - danger(st, p) * 40;
+      if (sc > bsc || (sc === bsc && best && p.id < best.id)) { bsc = sc; best = p; }
+    }
+    if (best) { claim(st, u, best, false); tgt = best; u.lsc = Math.round(bsc * 100) / 100; }
+  }
+  if (!tgt) return false;
+  if (d2(u, tgt) <= TREAT_R * TREAT_R) {
+    if (needEvac(st, tgt)) {
+      var ev = evacTarget(st, tgt);
+      if (ev) { startAssist(st, u, tgt, ev[0], ev[1]); st.stats.evacs++; return true; }
+      st.stats.evacGiveups++;
+    }
+    startTreat(st, u, tgt); return true;
+  }
+  u.mm = 2; u.cx = tgt.x; u.cy = tgt.y; u.state = S.MOVE; u.target = -1; u.stk = 0;
+  return true;
+}
+/* kit 0: 가까운 우군 거점(없으면 본진)으로 */
+/* 클레임 만료(매 틱): 60틱 안에 도착 못 하면 해제 */
+function claimTick(st, u) {
+  var c = st.units[u.cl];
+  if (!(c.state === S.WOUNDED) || c.cb !== u.id) { if (c.cb === u.id) c.cb = -1; u.cl = -1; if (u.mm === 2) u.mm = 0; }
+  else if (st.tick - u.clT > CLAIM_TK && d2(u, c) > TREAT_R * TREAT_R) { c.cb = -1; u.cl = -1; u.ban = c.id; u.banT = st.tick + 40; if (u.mm === 2) u.mm = 0; st.stats.claimTimeouts++; }
+}
+function medicRefillGoal(st, u) {
+  var best = -1, bd = 1e12;
+  for (var i = 0; i < 3; i++) { var p = st.points[i]; if (p.owner !== u.side) continue; var dd = d2(u, p); if (dd < bd) { bd = dd; best = i; } }
+  if (best >= 0) { u.gk = best; u.gx = st.points[best].x; u.gy = st.points[best].y; }
+  else { u.gk = u.side === SIDE_BLUE ? 3 : 4; u.gx = BASES[u.side].x; u.gy = BASES[u.side].y; }
+}
+function inOwnPoint(st, u) {
+  for (var i = 0; i < 3; i++) { var p = st.points[i]; if (p.owner === u.side && d2(u, p) <= p.r * p.r) return true; }
+  return false;
+}
+/* 치료·부축 진행(구급병·부축자가 매 틱 수행) */
+function linkTick(st, u) {
+  var p = u.pr >= 0 ? st.units[u.pr] : null;
+  if (u.state === S.TREATING) {
+    if (!p || p.state !== S.TREATED || p.pr !== u.id) { u.state = S.IDLE; u.pr = -1; u.pg = 0; if (p && p.state === S.TREATED) p.state = S.WOUNDED; return; }
+    if (d2(u, p) > TREAT_BREAK * TREAT_BREAK) { st.stats.treatBreaks++; unlink(st, u); u.state = S.IDLE; return; }
+    u.pg++;
+    if (u.pg >= TREAT_TK) {
+      p.state = S.IDLE; p.hp = TREAT_HP; p.grace = GRACE_TK; p.pr = -1; p.cb = -1; p.bleed = 0; p.uc = 0;
+      u.kit--; u.state = S.IDLE; u.pr = -1; u.cl = -1; u.pg = 0;
+      st.stats.treats++;
+      emit({ k: 'TREAT_DONE', id: u.id, p: p.id, x: p.x, y: p.y });
+    }
+    return;
+  }
+  if (u.state === S.ASSISTING) {
+    if (!p || p.state !== S.ASSISTED || p.pr !== u.id) { u.state = S.IDLE; u.pr = -1; u.lift = 0; return; }
+    if (u.lift > 0) { u.lift--; return; }                         // 들어올리기 1초(양쪽 정지)
+    var mv = stepToward(st, u, u.ax, u.ay, baseSpeed(u) * ASSIST_SPD);
+    var a = u.dir * Math.PI / 4, nx = u.x - Math.cos(a) * ASSIST_OFF, ny = u.y - Math.sin(a) * ASSIST_OFF;
+    if (walkPx(nx, ny)) { p.x = nx; p.y = ny; } else { p.x = u.x; p.y = u.y; }
+    p.dir = u.dir;
+    if (mv < 0.3) u.ast++; else u.ast = 0;
+    var arrived = (u.ax - u.x) * (u.ax - u.x) + (u.ay - u.y) * (u.ay - u.y) <= ASSIST_ARRIVE * ASSIST_ARRIVE;
+    if (arrived || u.ast >= ASSIST_STUCK) {
+      emit({ k: 'CARRY_END', id: u.id, p: p.id, x: u.x, y: u.y, why: arrived ? 'arrive' : 'stuck' });
+      st.stats.carryEnds++;
+      if (arrived && u.cls === 'medic' && u.kit > 0) { u.state = S.IDLE; startTreat(st, u, p); return; }
+      p.state = S.WOUNDED; p.pr = -1; u.state = S.IDLE; u.pr = -1; u.ast = 0;
+    }
+  }
+}
+/* 부상 플레이어를 60틱 넘게 구급병이 맡지 않으면 60px 안 가장 가까운 분대원이 부축 */
+function mateAssist(st) {
+  var pl = st.units[st.playerId];
+  if (pl.state !== S.WOUNDED) { pl.uc = 0; return; }
+  if (pl.cb >= 0) { pl.uc = 0; return; }
+  pl.uc++;
+  if (pl.uc <= MATE_WAIT) return;
+  var sq = st.squads[pl.squad], best = null, bd = MATE_R * MATE_R;
+  for (var i = 0; i < sq.members.length; i++) {
+    var m = st.units[sq.members[i]]; if (m.ctrl || !canAct(m)) continue;
+    var dd = d2(m, pl); if (dd <= bd) { bd = dd; best = m; }
+  }
+  if (!best) return;
+  var ev = evacTarget(st, pl);
+  if (!ev) { pl.uc = MATE_WAIT - 20; return; }
+  if (best.cls === 'medic') claim(st, best, pl, false);
+  startAssist(st, best, pl, ev[0], ev[1]); st.stats.mateAssists++;
+}
+/* 바로 치료 / 구급 요청(입력) */
+function healRequest(st) {
+  var pl = st.units[st.playerId], sq = st.squads[pl.squad], i, m, best = null;
+  if (pl.state === S.DEAD) return false;
+  if (pl.state === S.WOUNDED || pl.state === S.ASSISTED) {          // 구급 요청: 가장 가까운 아군 구급병
+    var bd = 1e12;
+    for (i = 0; i < st.units.length; i++) { m = st.units[i]; if (m.side !== pl.side || m.cls !== 'medic' || m.id === pl.id || !isUp(m) || m.kit <= 0) continue; var dd = d2(m, pl); if (dd < bd) { bd = dd; best = m; } }
+    if (!best) return false;
+    if (isBusy(best)) best.pq = pl.id; else claim(st, best, pl, true);
+    st.stats.healCalls++; emit({ k: 'MEDIC_CALL', id: best.id, p: pl.id });
+    return true;
+  }
+  var urgent = null;
+  for (i = 0; i < sq.members.length; i++) { m = st.units[sq.members[i]]; if (m.ctrl || m.state !== S.WOUNDED) continue; if (!urgent || m.bleed < urgent.bleed) urgent = m; }
+  if (!urgent) return false;
+  if (pl.cls === 'medic' && pl.kit > 0 && canAct(pl)) { pl.am = urgent.id; claim(st, pl, urgent, true); st.stats.healCalls++; return true; }
+  for (i = 0; i < sq.members.length; i++) { m = st.units[sq.members[i]]; if (!m.ctrl && m.cls === 'medic' && isUp(m) && m.kit > 0) { best = m; break; } }
+  if (!best) return false;
+  if (isBusy(best)) best.pq = urgent.id; else claim(st, best, urgent, true);
+  st.stats.healCalls++; emit({ k: 'MEDIC_CALL', id: best.id, p: urgent.id });
+  return true;
+}
+function healAvailable(st) {
+  var pl = st.units[st.playerId], sq = st.squads[pl.squad], i, m, w = false, med = pl.cls === 'medic';
+  if (pl.state === S.DEAD) return 0;
+  if (pl.state === S.WOUNDED || pl.state === S.ASSISTED) {
+    for (i = 0; i < st.units.length; i++) { m = st.units[i]; if (m.side === pl.side && m.cls === 'medic' && m.id !== pl.id && isUp(m)) return 2; }
+    return 0;
+  }
+  for (i = 0; i < sq.members.length; i++) { m = st.units[sq.members[i]]; if (m.ctrl) continue; if (m.state === S.WOUNDED || m.state === S.ASSISTED) w = true; if (m.cls === 'medic' && isUp(m)) med = true; }
+  return w && med ? 1 : 0;
+}
+function applyClass(u, cls) {
+  u.cls = cls;
+  var base = u.ctrl ? PLAYER_AMMO : NPC_AMMO;
+  u.ammoMax = cls === 'medic' ? Math.round(base * MEDIC_AMMO_FRAC) : base;
+  u.ammo = u.ammoMax; u.kit = cls === 'medic' ? KIT_MAX : 0; u.kr = 0;
+}
+function classTick(st, u) {
+  var inp = st.input;
+  if (inp.cls) { if (inp.cls === 'assault' || inp.cls === 'medic') u.ncls = inp.cls; inp.cls = null; }
+  if (canAct(u) && inOwnPoint(st, u) && enemiesNear(st, u.x, u.y, CHIP_ENEMY_R, u.side, false) === 0) u.safeT++; else u.safeT = 0;
+  if (inp.sw) {
+    if ((inp.sw === 'assault' || inp.sw === 'medic') && u.safeT >= CHIP_WAIT && u.swT === 0) { u.swT = SWITCH_TK; u.swTo = inp.sw; }
+    inp.sw = null;
+  }
+  if (u.swT > 0) {
+    if (!canAct(u) || !inOwnPoint(st, u) || u.lh === st.tick) { u.swT = 0; st.stats.switchCancels++; emit({ k: 'SWITCH_CANCEL' }); }
+    else if (--u.swT === 0) { applyClass(u, u.swTo); u.ncls = u.swTo; st.stats.switches++; emit({ k: 'SWITCH', cls: u.cls }); }
+  }
+}
+
 function think(st, u) {
   u.cv = inCover(u.x, u.y);
   if (u.sup > 0) { if (!inWindow(u) && u.state !== S.RELOAD) u.state = u.cv ? S.COVER : S.IDLE; u.target = -1; return; }
   if (inWindow(u) || u.state === S.RELOAD) return;     // 사격 주기 진행 중
+  if (medicThink(st, u)) return;                       // 구조가 명령·교전보다 우선
+  if (u.mm === 2) u.mm = 0;
+  var sq = st.squads[u.squad], o = effOrder(st, sq, u), leader = !sq.player && sq.ld === u.id, member = !leader;
+  var lim = o.type === 'hold' ? { x: o.x, y: o.y, r: o.r + (u.cls === 'medic' ? MEDIC_HOLD_EX : HOLD_RET) } : null;
   if (u.cv) u.os = 0;
   if (u.cv && u.pk > 0 && u.ammo > 0) { u.state = S.COVER; u.target = -1; return; } // 평소엔 숨어 있음
-  var e = u.ammo > 0 ? findEnemy(st, u, NPC_RANGE) : null;
+  var range = u.cls === 'medic' ? MEDIC_FIRE_R : (o.type === 'rally' && member ? ORDER_ENG : NPC_RANGE);
+  var e = u.ammo > 0 ? findEnemy(st, u, range) : null;
   if (e) {
     var p = hitP(u, e, 0, false, true), n = firePlan(p, u.ammo);
     u.ep = p;
     if (n > 0) {
       if (!u.cv && u.os >= 1) {                         // 열린 곳에서 한 번 쏜 뒤에는 엄폐부터
         if (u.mm) return;
-        if (seekCover(st, u, e, 96)) return;
+        if (seekCover(st, u, e, 96, lim)) return;
       }
       u.da = u.ammo; u.target = e.id; u.sl = n; u.pl = n; u.dir = dirOf(e.x - u.x, e.y - u.y); u.cd = NPC_REACT; u.mm = 0; u.wait = 0;
       startWindow(st, u);
@@ -565,34 +1108,64 @@ function think(st, u) {
       return;
     }
     st.stats.npcHoldFire++;                              // p < 0.2: 쏘지 않고 엄폐 이동
-    if (!u.cv) { if (u.mm) return; if (seekCover(st, u, e, 112)) return; }
+    if (!u.cv) { if (u.mm) return; if (seekCover(st, u, e, 112, lim)) return; }
     else if (!u.mm) {
       u.wait += 4 * STEP;
       if (u.wait < 2.5) { u.state = S.COVER; u.target = -1; return; }
       u.wait = 0;
-      if (bound(st, u)) return;
+      if (leader && o.type !== 'hold' && bound(st, u)) return;
     } else return;
   } else { u.wait = 0; if (u.mm) return; }
   u.target = -1;
   if (u.ammo <= 0 && u.order !== 'resupply') u.order = 'resupply';
-  var sq = st.squads[u.squad];
   if (u.order === 'resupply') {
-    if (u.ammo >= u.ammoMax) u.order = sq.player ? 'follow' : 'squad';
-    else { var rt = resupplyTarget(st, u); u.gk = rt.k; u.gx = rt.x; u.gy = rt.y; }
+    if (u.ammo >= u.ammoMax) u.order = sq.player ? 'member' : 'squad';
+    else { var rt = resupplyTarget(st, u); u.gk = rt.k; u.gx = rt.x; u.gy = rt.y; u.fs2 = 1; }
   }
-  if (u.order === 'follow') {
-    var pl = st.units[st.playerId], a = u.slot * 1.5708 + 0.785;
-    u.gk = -2; u.gx = pl.x - Math.cos(a) * 18; u.gy = pl.y - Math.sin(a) * 18;
-    if (!walkPx(u.gx, u.gy)) { u.gx = pl.x; u.gy = pl.y; }
-  } else if (u.order === 'squad') {
-    var sp = slotPos(st, u, sq); u.gk = sq.lastOrder.point; u.gx = sp[0]; u.gy = sp[1];
+  if (u.order !== 'resupply') {
+    if (u.cls === 'medic' && u.kit <= 0) { medicRefillGoal(st, u); u.fs2 = 1; u.brk = 0; }
+    else if (member || o.type === 'hold') {
+      var sp = orderSlot(st, sq, u, o), ddx = sp[0] - u.x, ddy = sp[1] - u.y, dd = Math.sqrt(ddx * ddx + ddy * ddy);
+      u.gk = -5; u.gx = sp[0]; u.gy = sp[1];
+      u.brk = o.type === 'follow' && dd > BREAK_R ? 1 : 0;
+      u.fs2 = u.brk ? RETURN_MUL : 1;
+    } else {
+      var sp2 = slotPos(st, u, sq); u.gk = sq.lastOrder.point; u.gx = sp2[0]; u.gy = sp2[1]; u.fs2 = 1; u.brk = 0;
+    }
   }
-  var dx = u.gx - u.x, dy = u.gy - u.y, arrive = u.order === 'follow' ? 14 : 5;
+  var dx = u.gx - u.x, dy = u.gy - u.y, arrive = u.gk === -5 ? 6 : 5;
   if (dx * dx + dy * dy < arrive * arrive) u.state = u.cv ? S.COVER : S.IDLE;
   else u.state = S.MOVE;
 }
+function moveFormation(st, u, speed) {
+  var sq = st.squads[u.squad], tx = u.gx, ty = u.gy, dx = tx - u.x, dy = ty - u.y, d = Math.sqrt(dx * dx + dy * dy), mx = dx, my = dy;
+  if (d < 0.5) return 0;
+  if (d > 20 && !los(u.x, u.y, tx, ty)) {
+    var o = effOrder(st, sq, u), g = null;
+    if (o.type === 'follow' && sq.lt >= 0) g = gradNext(squadField(sq), u.x, u.y);       // 분대장 주변 12타일 BFS
+    if (!g) g = gradNext(cachedBFS(Math.floor(tx / TILE), Math.floor(ty / TILE)), u.x, u.y);
+    if (!g && sq.player) {
+      var f = getFollowField(st), ti = Math.floor(u.y / TILE) * MW + Math.floor(u.x / TILE);
+      if (f.dist[ti] !== 65535 && (f.dx[ti] || f.dy[ti])) g = [(Math.floor(u.x / TILE) + f.dx[ti] + 0.5) * TILE, (Math.floor(u.y / TILE) + f.dy[ti] + 0.5) * TILE];
+    }
+    if (g) { mx = g[0] - u.x; my = g[1] - u.y; }
+  }
+  var m = Math.sqrt(mx * mx + my * my); if (m < 0.01) return 0;
+  var s = Math.min(d, speed * STEP), mv = tryMove(u, mx / m * s, my / m * s);
+  u.dir = dirOf(mx, my); u.mv = mv > 0.3 ? 1 : 0;
+  if (d < 3) { u.cv = inCover(u.x, u.y); u.state = u.cv ? S.COVER : S.IDLE; }
+  return mv;
+}
 function moveUnit(st, u, speed) {
   var tx, ty, d, dx, dy;
+  if (u.mm === 2) {                                     // 구급병: 부상자에게 접근
+    var pt = u.cl >= 0 ? st.units[u.cl] : null;
+    if (!pt || pt.state !== S.WOUNDED) { u.mm = 0; u.state = S.IDLE; return; }
+    var mvm = stepToward(st, u, pt.x, pt.y, speed);
+    if (mvm < 0.3) { u.stk++; if (u.stk > 40) { u.mm = 0; u.state = S.IDLE; } } else u.stk = 0;
+    if (d2(u, pt) <= TREAT_R * TREAT_R) u.state = S.IDLE;   // 다음 판단에서 치료 시작
+    return;
+  }
   if (u.mm) {                                           // 엄폐 지점으로 직행
     dx = u.cx - u.x; dy = u.cy - u.y; d = Math.sqrt(dx * dx + dy * dy);
     if (d < 3) { u.mm = 0; u.cv = inCover(u.x, u.y); u.state = u.cv ? S.COVER : S.IDLE; return; }
@@ -601,6 +1174,7 @@ function moveUnit(st, u, speed) {
     if (mv < 0.3) { u.stk++; if (u.stk > 20) { u.mm = 0; u.state = S.IDLE; } } else u.stk = 0;
     return;
   }
+  if (u.gk === -5) { moveFormation(st, u, speed * (u.fs2 || 1)); return; }
   dx = u.gx - u.x; dy = u.gy - u.y; d = Math.sqrt(dx * dx + dy * dy); tx = u.gx; ty = u.gy;
   if (d > 40) {
     var f = u.gk === -2 ? getFollowField(st) : FIELDS[u.gk];
@@ -621,7 +1195,7 @@ function act(st, u) {
     if (u.cd > 0) u.cd -= STEP;
     if (u.sl > 0 && u.cd <= EPS && u.fs < EXPOSE_SHOTS && u.ammo > 0) {
       var t = u.target >= 0 ? st.units[u.target] : null, ok = false;
-      if (t && t.state !== S.DEAD) {
+      if (t && isUp(t)) {
         var dx = t.x - u.x, dy = t.y - u.y;
         ok = dx * dx + dy * dy <= NPC_RANGE * NPC_RANGE * 1.2 && los(u.x, u.y, t.x, t.y);
       }
@@ -642,6 +1216,22 @@ function act(st, u) {
 function playerStep(st, u) {
   var inp = st.input, mx = +inp.mx || 0, my = +inp.my || 0, m = Math.sqrt(mx * mx + my * my);
   if (m > 1) { mx /= m; my /= m; m = 1; }
+  classTick(st, u);
+  if (inp.heal) { inp.heal = 0; healRequest(st); }
+  if (u.state === S.TREATING || u.state === S.ASSISTING) { linkTick(st, u); inp.taps = 0; inp.gq = null; return; } // 치료 중 이동·사격 불가
+  if (isDown(u)) {                                       // 부상: 0.3V 기어가기, 사격 불가
+    if (u.state === S.WOUNDED && m > 0.08) { u.mv = tryMove(u, mx * PLAYER_SPEED * CRAWL * STEP, my * PLAYER_SPEED * CRAWL * STEP) > 0.05 ? 1 : 0; u.dir = dirOf(mx, my); }
+    inp.taps = 0; inp.gq = null; u.aim = 0; u.at = -1;
+    if (inp.fire) st.stats.woundBlocked++;
+    return;
+  }
+  // 구급병 플레이어 자동 이동·치료(조이스틱을 건드리면 해제)
+  if (u.am >= 0) {
+    var pt = st.units[u.am];
+    if (m > 0.08 || pt.state !== S.WOUNDED || u.kit <= 0) { if (u.cl === pt.id && pt.cb === u.id) pt.cb = -1; if (u.cl === pt.id) u.cl = -1; u.am = -1; }
+    else if (d2(u, pt) <= TREAT_R * TREAT_R) { startTreat(st, u, pt); return; }
+    else { stepToward(st, u, pt.x, pt.y, PLAYER_SPEED); u.cv = inCover(u.x, u.y); u.state = S.MOVE; u.aim = 0; return; }
+  }
   if (m > 0.08) { u.mv = tryMove(u, mx * PLAYER_SPEED * STEP, my * PLAYER_SPEED * STEP) > 0.3 ? 1 : 0; u.dir = dirOf(mx, my); }
   u.cv = inCover(u.x, u.y);
   if (u.cd > 0) u.cd -= STEP;
@@ -649,7 +1239,6 @@ function playerStep(st, u) {
   var t = findEnemy(st, u, PLAYER_RANGE), tid = t ? t.id : -1;
   if (!t || tid !== u.at || u.mv) u.aim = 0; else u.aim = Math.min(AIM_T, u.aim + STEP);
   u.at = tid;
-  if (!t && u.mv) u.aim = 0;
   var wantTap = (inp.taps | 0) > 0, wantHold = !!inp.fire;
   if (u.sup > 0) {                                        // 제압: 사격 불가·엄폐 유지
     if (inWindow(u)) { u.fw = 0; u.state = S.RELOAD; u.rl = RELOAD_TK; }
@@ -686,15 +1275,17 @@ function playerStep(st, u) {
 function separate(st) {
   var n = st.units.length, i, j, cx, cy;
   for (i = 0; i < n; i++) {
-    var u = st.units[i]; if (u.state === S.DEAD || u.order === 'dummy') continue;
+    var u = st.units[i]; if (u.state === S.DEAD || u.order === 'dummy' || isDown(u) || isBusy(u)) continue;
     var ux = (u.x / HASH) | 0, uy = (u.y / HASH) | 0, px = 0, py = 0;
     for (cy = Math.max(0, uy - 1); cy <= Math.min(HH - 1, uy + 1); cy++) for (cx = Math.max(0, ux - 1); cx <= Math.min(HW - 1, ux + 1); cx++) {
       for (j = hHead[cy * HW + cx]; j !== -1; j = hNext[j]) {
         if (j === i) continue;
-        var o = st.units[j], dx = u.x - o.x, dy = u.y - o.y, d2 = dx * dx + dy * dy;
-        if (d2 >= 64) continue;
-        if (d2 < 0.0001) { dx = ((i - j) % 2 ? 1 : -1) * 0.5; dy = 0.3; d2 = 0.34; }
-        var d = Math.sqrt(d2), push = (8 - d) * 0.25;
+        var o = st.units[j]; if (isDown(o)) continue;
+        var dx = u.x - o.x, dy = u.y - o.y, dd = dx * dx + dy * dy;
+        var same = o.squad === u.squad && o.squad >= 0, lim = same ? SQUAD_MIN_GAP : 8;
+        if (dd >= lim * lim) continue;
+        if (dd < 0.0001) { dx = ((i - j) % 2 ? 1 : -1) * 0.5; dy = 0.3; dd = 0.34; }
+        var d = Math.sqrt(dd), push = same && d >= 8 ? (lim - d) * 0.12 : (8 - d) * 0.25 + (same ? (lim - 8) * 0.12 : 0);
         px += dx / d * push; py += dy / d * push;
       }
     }
@@ -705,7 +1296,7 @@ function updatePoints(st) {
   var i, k, n = st.units.length;
   for (k = 0; k < 3; k++) { st.points[k].nb = 0; st.points[k].nr = 0; }
   for (i = 0; i < n; i++) {
-    var u = st.units[i]; if (u.state === S.DEAD) continue;
+    var u = st.units[i]; if (!isUp(u)) continue;                       // 쓰러진 병사는 점령에 세지 않음
     for (k = 0; k < 3; k++) {
       var p = st.points[k], dx = u.x - p.x, dy = u.y - p.y;
       if (dx * dx + dy * dy <= p.r * p.r) { if (u.side === SIDE_BLUE) p.nb++; else p.nr++; }
@@ -728,7 +1319,7 @@ function updatePoints(st) {
       pt.capBy = side; pt.prog += rate;
       if (pt.prog >= 100) {
         pt.prog = 100; pt.owner = side; st.stats.caps[side]++;
-        emit({ k: 'cap', p: k, s: side });
+        emit({ k: 'cap', T: 'CAPTURE', p: k, s: side });
         if (k === 1) {
           st.crate.side = side; st.crate.timer = CRATE_TIME; st.crate.ammo = CRATE_POOL;
           emit({ k: 'crate', s: side });
@@ -744,7 +1335,7 @@ function updateCrate(st) {
   if (c.timer <= 0) { c.timer = 0; emit({ k: 'crateEnd', s: c.side }); return; }
   for (var i = 0; i < st.units.length && c.ammo > 0; i++) {
     var u = st.units[i];
-    if (u.side !== c.side || u.state === S.DEAD || u.ammo >= u.ammoMax) continue;
+    if (u.side !== c.side || !isUp(u) || u.ammo >= u.ammoMax) continue;
     var dx = u.x - c.x, dy = u.y - c.y;
     if (dx * dx + dy * dy > c.r * c.r) continue;
     u.af += CRATE_RATE * STEP;
@@ -754,7 +1345,7 @@ function updateCrate(st) {
 }
 /* 수류탄: 드래그 0~100px → 30~180px, 폭발 55px(중심 60·가장자리 20), 엄폐 대상 50% 감점 + 1.5초 제압 */
 function throwGrenade(st, u, ang, range) {
-  if (u.gr <= 0 || u.state === S.DEAD) return false;
+  if (u.gr <= 0 || !canAct(u)) return false;
   u.gr--;
   var ca = Math.cos(ang), sa = Math.sin(ang), x1 = u.x + ca * range, y1 = u.y + sa * range;
   x1 = Math.max(6, Math.min(WORLD_W - 6, x1)); y1 = Math.max(6, Math.min(WORLD_H - 6, y1));
@@ -775,14 +1366,14 @@ function explode(st, x, y, side) {
     var dx = t.x - x, dy = t.y - y, d = Math.sqrt(dx * dx + dy * dy);
     if (d > GREN_R) continue;
     var dmg = GREN_DMG_C - (GREN_DMG_C - GREN_DMG_E) * d / GREN_R, cv = inCover(t.x, t.y);
-    if (cv) {
+    if (cv && isUp(t)) {
       dmg *= GREN_COVER_MUL; t.sup = SUP_TK; t.cv = 1; t.sl = 0; t.target = -1; t.mm = 0;
       if (inWindow(t) || t.state === S.RELOAD) { t.fw = 0; t.rl = 0; }
-      t.state = S.COVER; st.stats.supHits++;
+      if (!isBusy(t)) t.state = S.COVER;
+      st.stats.supHits++;
     }
-    t.hp -= dmg;
     hits.push({ id: t.id, d: Math.round(d * 10) / 10, dmg: Math.round(dmg * 10) / 10, cv: cv });
-    if (t.hp <= 0) kill(st, t, { side: side });
+    applyDamage(st, t, dmg, { side: side });
   }
   emit({ k: 'boom', x: x, y: y, s: side, hits: hits });
   return hits;
@@ -795,47 +1386,68 @@ function updateGrenades(st) {
     if (g.t >= g.T) { st.grenades.splice(i, 1); explode(st, g.x1, g.y1, g.side); }
   }
 }
+/* 쓰러진 병사 출혈(부축 중 ×0.5 = 2틱에 1, 치료 중 일시정지) */
+function downTick(st, u) {
+  if (u.state === S.WOUNDED) u.bleed--;
+  else if (u.state === S.ASSISTED) { if (st.tick % 2 === 0) u.bleed--; }
+  if (u.bleed <= 0 && u.state !== S.TREATED) { die(st, u, null); return true; }
+  return false;
+}
 function step(st) {
   st.tick++;
   hashBuild(st);
   if (st.tick % 40 === 1) squadAI(st);
+  updateSquads(st);
+  mateAssist(st);
   var n = st.units.length, i, u;
   for (i = 0; i < n; i++) {
     u = st.units[i]; u.px = u.x; u.py = u.y; u.mv = 0;
     if (u.sup > 0) u.sup--;
     if (u.pk > 0) u.pk--;
+    if (u.grace > 0) u.grace--;
     if (u.state === S.DEAD) {
       if (u.order === 'dummy') continue;
+      if (u.ctrl && st.input.cls) { if (st.input.cls === 'assault' || st.input.cls === 'medic') u.ncls = st.input.cls; st.input.cls = null; } // 부활 카드 선택
       u.respawn -= STEP;
       if (u.respawn <= 0) {
-        spawnAt(st, u); u.hp = 100; u.ammo = u.ammoMax; u.af = 0; u.state = S.IDLE; u.target = -1; u.cd = 0.5;
-        u.gr = u.ctrl ? GREN_START : 0; u.fw = 0; u.rl = 0; u.sup = 0; u.pk = 0; u.mm = 0; u.os = 0; u.wait = 0; u.aim = 0;
-        if (!u.ctrl) u.order = st.squads[u.squad].player ? 'follow' : 'squad';
+        spawnAt(st, u); u.hp = 100; u.af = 0; u.state = S.IDLE; u.target = -1; u.cd = 0.5;
+        u.gr = u.ctrl ? GREN_START : 0; u.fw = 0; u.rl = 0; u.sup = 0; u.mm = 0; u.os = 0; u.wait = 0; u.aim = 0; u.pk = 0;
+        u.downs = 0; u.bleed = 0; u.grace = 0; u.pr = -1; u.cl = -1; u.cb = -1; u.am = -1; u.uc = 0; u.pq = -1; u.swT = 0; u.safeT = 0;
+        applyClass(u, u.ctrl ? u.ncls : u.cls);
+        if (!u.ctrl) u.order = st.squads[u.squad].player ? 'member' : 'squad';
+        else st.squads[u.squad].rt = st.tick;
         st.stats.respawns++;
       }
       continue;
     }
+    if (isDown(u)) { if (!downTick(st, u) && u.ctrl) playerStep(st, u); continue; }
     if (u.order === 'dummy') { u.cv = inCover(u.x, u.y); continue; } // 테스트용 고정 표적
+    if (u.cls === 'medic' && u.kit < KIT_MAX) {                        // 우군 거점(또는 본진) 안 10초마다 kit +1
+      var b = BASES[u.side];
+      if (inOwnPoint(st, u) || d2(u, b) < 70 * 70) { if (++u.kr >= KIT_REFILL_TK) { u.kit++; u.kr = 0; st.stats.kitRefills++; } }
+    }
+    if (u.cls === 'medic' && u.cl >= 0 && !isBusy(u) && u.am < 0) claimTick(st, u);
     if (u.ctrl) { playerStep(st, u); continue; }
+    if (isBusy(u)) { linkTick(st, u); continue; }
     if ((st.tick + u.id) % 4 === 0) think(st, u); // 병사당 초 5회, 틱마다 1/4씩 분산
     act(st, u);
   }
+  for (i = st.corpses.length - 1; i >= 0; i--) if (++st.corpses[i].t >= CORPSE_TK) st.corpses.splice(i, 1); // 시체 20초 후 회수
   separate(st);
   updateGrenades(st);
   updatePoints(st);
   updateCrate(st);
 }
-function addUnit(st, side, x, y, state) { // 테스트·디버그용 고정 표적
-  var u = { id: st.units.length, side: side, cls: 'assault', squad: -1, hp: 100, ammo: 0, ammoMax: 0, state: state === undefined ? S.IDLE : state,
-    target: -1, order: 'dummy', x: x, y: y, px: x, py: y, dir: 0, cd: 0, respawn: 0, ctrl: 0, gx: x, gy: y, gk: -1, cv: inCover(x, y), slot: 0, af: 0,
-    wound: 0, carrier: -1, carrying: -1, heal: 0, mv: 0, fw: 0, fs: 0, rl: 0, sl: 0, pl: 0, sup: 0, aim: 0, at: -1, gr: 0, wait: 0, mm: 0, cx: 0, cy: 0, os: 0, ep: 0, stk: 0, pk: 0, da: 0 };
+function addUnit(st, side, x, y, state, cls) { // 테스트·디버그용 고정 표적
+  var u = newUnit(st.units.length, side, -1, 0, cls || 'assault', 0);
+  u.order = 'dummy'; u.x = u.px = u.gx = x; u.y = u.py = u.gy = y; u.state = state === undefined ? S.IDLE : state; u.cv = inCover(x, y); u.ammo = 0; u.ammoMax = 0;
   st.units.push(u);
   return u.id;
 }
 
 /* ---------------- 직렬화 ---------------- */
 function serialize(st) { return JSON.stringify(st); }
-function deserialize(json) { var st = JSON.parse(json); if (MAP === null || MAP.seed !== st.seed) setupWorld(st.seed); FOLLOW = { key: -1, f: null }; return st; }
+function deserialize(json) { var st = JSON.parse(json); if (MAP === null || MAP.seed !== st.seed) setupWorld(st.seed); FOLLOW = { key: -1, f: null }; SQF = {}; return st; }
 function stateHash(st) {
   var s = serialize(st), h = 2166136261, i;
   for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -852,13 +1464,18 @@ var COL = {
   paper: [198, 196, 190], paper2: [190, 189, 184], paper3: [205, 203, 198], road: [214, 212, 207],
   build: [124, 121, 116], roof: [108, 105, 100], hedge: [100, 101, 97], tree: [150, 151, 146]
 };
-var SIDE_COL = [null, { body: 'rgb(104,124,142)', helm: 'rgb(68,84,99)', pack: 'rgb(86,100,112)' }, { body: 'rgb(142,100,84)', helm: 'rgb(98,66,54)', pack: 'rgb(112,86,74)' }];
+// 1b 시인성: 같은 저채도 계열에서 명도 대비를 키움(회청은 밝게, 적갈은 진하게) + 헬멧 마크는 크림색
+var SIDE_COL = [null, { body: 'rgb(122,146,168)', helm: 'rgb(52,68,86)', pack: 'rgb(90,106,120)', muzzle: 'rgb(255,214,96)' }, { body: 'rgb(150,96,76)', helm: 'rgb(84,48,38)', pack: 'rgb(110,78,64)', muzzle: 'rgb(255,146,56)' }];
+var CREAM = '#f4f2ec', ORANGE = '#ff8a3c';
 var GAUGE = '#f5c400';
 function rgb(a) { return 'rgb(' + a[0] + ',' + a[1] + ',' + a[2] + ')'; }
 
 var cam = { x: 0, y: 0, init: false };
 var CH = 512, chunks = {}, chunkOrder = [], CHUNK_CAP = 9;
-var atlas = null, ATL = 16;
+var atlas = null, ATL = 32;           // 1b: 16px → 32px 아틀라스 칸(드로잉 1.4배 + 외곽선 여유)
+var ZOOM = 1.2;                       // 1b: 렌더 카메라 배율(세계 좌표·판정 불변)
+var SOLDIER_SCALE = 1.4;
+var VWW = 325, VHW = 703;             // 화면에 보이는 세계 크기(VW/ZOOM)
 var effects = [], EFFECT_CAP = 160;
 var toastText = '', toastUntil = 0;
 
@@ -868,40 +1485,67 @@ function resize() {
   var dprChanged = d !== DPR; DPR = d;
   canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
   canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
+  VWW = VW / ZOOM; VHW = VH / ZOOM;
   if (dprChanged || !atlas) { chunks = {}; chunkOrder = []; buildAtlas(); }
   fogTex.dirty = true;
   layoutHud();
 }
 
-/* ---- 병사 아틀라스: 진영 2 × (생존/사망) × 8방향, 16px ---- */
-function drawSoldier(g, side, dir, dead) {
-  var c = SIDE_COL[side], a = dir * Math.PI / 4;
-  g.save(); g.translate(ATL / 2, ATL / 2); g.rotate(a);
-  g.lineWidth = 1.5; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round';
-  if (dead) { g.globalAlpha = 0.7; g.scale(1, 0.62); }
-  // 소총
-  g.beginPath(); g.moveTo(dead ? -2 : 0.5, 2.4); g.lineTo(dead ? 4 : 7.4, dead ? 4.5 : 2.4); g.stroke();
-  // 배낭
-  g.fillStyle = c.pack; g.beginPath(); g.rect(-5.4, -2.4, 2.4, 4.8); g.fill(); g.stroke();
-  // 몸(어깨)
-  g.fillStyle = c.body; g.beginPath(); g.ellipse(0, 0, 3.1, 4.6, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-  // 헬멧: 회청=삼각, 적갈=원
-  g.fillStyle = c.helm; g.beginPath();
-  if (side === SIDE_BLUE) { g.moveTo(3.3, 0); g.lineTo(-1.9, -2.7); g.lineTo(-1.9, 2.7); g.closePath(); }
-  else g.arc(0.3, 0, 2.5, 0, Math.PI * 2);
-  g.fill(); g.stroke();
+/* ---- 병사 아틀라스: 진영 2 × (돌격·구급·부상·사망) × 8방향, 26px. 크림 테두리 + 바깥 잉크 외곽선 ---- */
+function soldierPaths(g, side, kind, pass) {
+  // pass 0: 바깥 잉크(굵게) · 1: 크림 테두리 · 2: 채움
+  var c = SIDE_COL[side], prone = kind >= 2, wide = pass === 0 ? 4.4 : pass === 1 ? 2.6 : 1.0;
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  function sh(fill, build) {
+    g.beginPath(); build();
+    if (pass === 0) { g.strokeStyle = INK; g.lineWidth = wide; g.stroke(); }
+    else if (pass === 1) { g.strokeStyle = CREAM; g.lineWidth = wide; g.stroke(); }
+    else { if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = INK; g.lineWidth = wide; g.stroke(); }
+  }
+  // 총열(길고 굵게)
+  var gx0 = prone ? -2.5 : 0.8, gy0 = prone ? 4.6 : 3.0, gx1 = prone ? 5.5 : 8.6, gy1 = prone ? 5.6 : 3.0;
+  g.beginPath(); g.moveTo(gx0, gy0); g.lineTo(gx1, gy1);
+  g.strokeStyle = pass === 1 ? CREAM : INK; g.lineWidth = pass === 0 ? 4.6 : pass === 1 ? 3.0 : 1.7; g.stroke();
+  // 배낭(구급병은 십자 없는 흰 가방)
+  var med = kind === 1;
+  if (!prone) sh(med ? CREAM : c.pack, function () { if (med) g.rect(-6.6, -3.1, 3.4, 6.2); else g.rect(-5.6, -2.5, 2.6, 5.0); });
+  // 몸
+  sh(c.body, function () { if (prone) g.ellipse(-0.5, 0, 6.0, 3.0, 0, 0, Math.PI * 2); else g.ellipse(0, 0, 3.1, 4.6, 0, 0, Math.PI * 2); });
+  // 헬멧
+  var hx = prone ? 5.4 : 0.3;
+  sh(c.helm, function () { g.arc(hx, 0, prone ? 2.2 : 2.4, 0, Math.PI * 2); });
+  if (pass === 2) {
+    // 헬멧 마크: 회청=삼각, 적갈=원 (크림)
+    g.fillStyle = CREAM; g.beginPath();
+    if (side === SIDE_BLUE) { g.moveTo(hx + 1.7, 0); g.lineTo(hx - 1.0, -1.45); g.lineTo(hx - 1.0, 1.45); g.closePath(); }
+    else g.arc(hx, 0, 1.15, 0, Math.PI * 2);
+    g.fill();
+    if (!prone && kind !== 3) { g.fillStyle = c.muzzle; g.beginPath(); g.arc(gx1 + 0.6, gy1, 1.2, 0, Math.PI * 2); g.fill(); } // 총구 끝 밝은 점
+  }
+}
+function drawSoldier(g, side, dir, kind) {
+  g.save(); g.translate(ATL / 2, ATL / 2); g.rotate(dir * Math.PI / 4); g.scale(SOLDIER_SCALE, SOLDIER_SCALE);
+  if (kind === 3) g.globalAlpha = 0.72;
+  for (var pass = 0; pass < 3; pass++) soldierPaths(g, side, kind, pass);
   g.restore();
 }
+var ATLAS_ROWS = 4;   // 0 돌격 · 1 구급 · 2 부상(엎드림) · 3 사망
 function buildAtlas() {
   atlas = document.createElement('canvas');
-  atlas.width = ATL * 8 * DPR; atlas.height = ATL * 4 * DPR;
+  var sc = DPR * ZOOM;
+  atlas.width = Math.ceil(ATL * 8 * sc); atlas.height = Math.ceil(ATL * ATLAS_ROWS * 2 * sc);
   var g = atlas.getContext('2d');
-  for (var side = 1; side <= 2; side++) for (var dead = 0; dead < 2; dead++) for (var d = 0; d < 8; d++) {
-    g.setTransform(DPR, 0, 0, DPR, d * ATL * DPR, ((side - 1) * 2 + dead) * ATL * DPR);
-    drawSoldier(g, side, d, dead);
+  for (var side = 1; side <= 2; side++) for (var kind = 0; kind < ATLAS_ROWS; kind++) for (var d = 0; d < 8; d++) {
+    g.setTransform(sc, 0, 0, sc, d * ATL * sc, ((side - 1) * ATLAS_ROWS + kind) * ATL * sc);
+    drawSoldier(g, side, d, kind);
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
+function drawAtlas(side, kind, dir, x, y) {
+  var A = ATL * DPR * ZOOM;
+  ctx.drawImage(atlas, dir * A, ((side - 1) * ATLAS_ROWS + kind) * A, A, A, x - ATL / 2, y - ATL / 2, ATL, ATL);
+}
+function unitKind(u) { return u.state === S.DEAD ? 3 : isDown(u) ? 2 : u.cls === 'medic' ? 1 : 0; }
 
 /* ---- 지형 청크(미리 구움, LRU) ---- */
 function jitterLine(g, x1, y1, x2, y2, k) {
@@ -910,9 +1554,9 @@ function jitterLine(g, x1, y1, x2, y2, k) {
   g.quadraticCurveTo(mx, my, x2 + (hash3(x2, y1, k) - 0.5), y2 + (hash3(y2, x1, k) - 0.5));
 }
 function bakeChunk(ci, cj) {
-  var c = document.createElement('canvas'); c.width = CH * DPR; c.height = CH * DPR;
+  var BK = Math.min(2.4, DPR * ZOOM), c = document.createElement('canvas'); c.width = Math.round(CH * BK); c.height = Math.round(CH * BK);
   var g = c.getContext('2d', { alpha: false }), x0 = ci * CH, y0 = cj * CH;
-  g.setTransform(DPR, 0, 0, DPR, -x0 * DPR, -y0 * DPR);
+  g.setTransform(BK, 0, 0, BK, -x0 * BK, -y0 * BK);
   g.fillStyle = rgb(COL.paper); g.fillRect(x0, y0, CH, CH);
   var tx0 = Math.max(0, Math.floor(x0 / TILE) - 1), ty0 = Math.max(0, Math.floor(y0 / TILE) - 1),
       tx1 = Math.min(MW - 1, Math.floor((x0 + CH) / TILE) + 1), ty1 = Math.min(MH - 1, Math.floor((y0 + CH) / TILE) + 1), x, y, v, h;
@@ -1017,7 +1661,7 @@ function fogVisible(x, y) { var fx = (x / FOGC) | 0, fy = (y / FOGC) | 0; if (fx
 function fogBuildTex(vx0, vy0) {
   var M = 96, TX = 2;
   var rx0 = Math.max(0, Math.floor((vx0 - M) / 16) * 16), ry0 = Math.max(0, Math.floor((vy0 - M) / 16) * 16);
-  var rx1 = Math.min(WORLD_W, Math.ceil((vx0 + VW + M) / 16) * 16), ry1 = Math.min(WORLD_H, Math.ceil((vy0 + VH + M) / 16) * 16);
+  var rx1 = Math.min(WORLD_W, Math.ceil((vx0 + VWW + M) / 16) * 16), ry1 = Math.min(WORLD_H, Math.ceil((vy0 + VHW + M) / 16) * 16);
   var rw = rx1 - rx0, rh = ry1 - ry0, tw = rw / TX, th = rh / TX;
   if (rw <= 0 || rh <= 0) return;
   var t = fogTex;
@@ -1079,15 +1723,16 @@ function render(st, alpha, dt) {
   if (!cam.init) { cam.x = plx; cam.y = ply; cam.init = true; }
   var k = 1 - Math.exp(-dt * 7);
   cam.x += (plx - cam.x) * k; cam.y += (ply - cam.y) * k;
-  var vx0 = cam.x - VW / 2, vy0 = cam.y - VH / 2;
-  if (WORLD_W > VW) vx0 = Math.max(0, Math.min(WORLD_W - VW, vx0)); else vx0 = (WORLD_W - VW) / 2;
-  if (WORLD_H > VH) vy0 = Math.max(0, Math.min(WORLD_H - VH, vy0)); else vy0 = (WORLD_H - VH) / 2;
-  vx0 = Math.round(vx0 * DPR) / DPR; vy0 = Math.round(vy0 * DPR) / DPR;
-  var vx1 = vx0 + VW, vy1 = vy0 + VH;
+  var vx0 = cam.x - VWW / 2, vy0 = cam.y - VHW / 2, SC = DPR * ZOOM;
+  if (WORLD_W > VWW) vx0 = Math.max(0, Math.min(WORLD_W - VWW, vx0)); else vx0 = (WORLD_W - VWW) / 2;
+  if (WORLD_H > VHW) vy0 = Math.max(0, Math.min(WORLD_H - VHW, vy0)); else vy0 = (WORLD_H - VHW) / 2;
+  vx0 = Math.round(vx0 * SC) / SC; vy0 = Math.round(vy0 * SC) / SC;
+  var vx1 = vx0 + VWW, vy1 = vy0 + VHW;
+  cam.vx0 = vx0; cam.vy0 = vy0; cam.z = ZOOM;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#2b2a27'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.setTransform(DPR, 0, 0, DPR, -vx0 * DPR, -vy0 * DPR);
+  ctx.setTransform(SC, 0, 0, SC, -vx0 * SC, -vy0 * SC);
   ctx.imageSmoothingEnabled = true;
   // 1) 지형 청크(화면 안만)
   var ci0 = Math.max(0, Math.floor(vx0 / CH)), ci1 = Math.min(Math.ceil(WORLD_W / CH) - 1, Math.floor(vx1 / CH)),
@@ -1126,22 +1771,52 @@ function render(st, alpha, dt) {
       ctx.beginPath(); ctx.arc(cr.x, cr.y, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cr.timer / CRATE_TIME); ctx.stroke(); ctx.lineWidth = LW;
     }
   }
-  // 5) 병사(화면 밖 컬링, 적은 현재 시야 안에서만)
-  var drawn = 0, ui, u, A = ATL * DPR;
+  // 4b) 분대 명령 표시(플레이어 분대만): HOLD 지면 점선 원 r48 알파 0.5
+  var psq = st.squads[st.units[st.playerId].squad], po = psq.order;
+  if (po.type === 'hold') {
+    ctx.globalAlpha = 0.5; ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.arc(po.x, po.y, po.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  // 4c) 시체(20초 후 회수)
+  for (var ci2 = 0; ci2 < st.corpses.length; ci2++) {
+    var cp = st.corpses[ci2];
+    if (cp.x < vx0 - 14 || cp.x > vx1 + 14 || cp.y < vy0 - 14 || cp.y > vy1 + 14) continue;
+    if (cp.s !== SIDE_BLUE && !REVEAL && !fogVisible(cp.x, cp.y)) continue;
+    drawAtlas(cp.s, 3, cp.d, cp.x, cp.y);
+  }
+  // 5) 병사(화면 밖 컬링, 적은 현재 시야 안에서만 — 부상한 아군은 항상 표시)
+  var drawn = 0, ui, u, blink = ((now() / 750) | 0) % 2 === 0;
+  var dots = [];
   for (ui = 0; ui < st.units.length; ui++) {
     u = st.units[ui];
+    if (u.state === S.DEAD) continue;
     var x = u.px + (u.x - u.px) * alpha, y = u.py + (u.y - u.py) * alpha;
-    if (x < vx0 - 10 || x > vx1 + 10 || y < vy0 - 10 || y > vy1 + 10) continue;
+    if (x < vx0 - 14 || x > vx1 + 14 || y < vy0 - 14 || y > vy1 + 14) continue;
     if (u.side !== SIDE_BLUE && !REVEAL && !fogVisible(x, y)) continue;
-    var dead = u.state === S.DEAD ? 1 : 0;
-    if (dead && u.respawn < 1.5) continue;
-    var hid = !dead && isHidden(u);
-    if (hid) ctx.globalAlpha = 0.6;                     // 엄폐(숨김): 낮춘 실루엣
-    ctx.drawImage(atlas, u.dir * A, ((u.side - 1) * 2 + dead) * A, A, A, x - ATL / 2, y - ATL / 2, ATL, ATL);
+    var kind = unitKind(u), hid = kind < 2 && isHidden(u);
+    if (hid) ctx.globalAlpha = 0.62;                     // 엄폐(숨김): 낮춘 실루엣
+    drawAtlas(u.side, kind, u.dir, x, y);
     if (hid) ctx.globalAlpha = 1;
-    if (!dead && u.state === S.EXPOSED) { ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 5, y - 9); ctx.lineTo(x + 5, y - 9); ctx.stroke(); } // 노출 표시
-    if (!dead && u.sup > 0) { ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 6, y - 11); ctx.quadraticCurveTo(x - 3, y - 15, x, y - 11); ctx.quadraticCurveTo(x + 3, y - 7, x + 6, y - 11); ctx.stroke(); } // 제압
+    if (u.state === S.EXPOSED) { ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 6, y - 12); ctx.lineTo(x + 6, y - 12); ctx.stroke(); } // 노출 표시
+    if (u.sup > 0 && kind < 2) { ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 6, y - 14); ctx.quadraticCurveTo(x - 3, y - 18, x, y - 14); ctx.quadraticCurveTo(x + 3, y - 10, x + 6, y - 14); ctx.stroke(); } // 제압
+    if (kind === 2 && (u.state === S.TREATED || blink)) dots.push(x, y);   // 부상: 주황 점 1.5초 깜빡(치료 중엔 고정)
+    if (u.state === S.TREATED && u.pr >= 0) {                              // 치료: 환자 둘레 20px 흰 연필 호 진행률
+      var md = st.units[u.pr];
+      ctx.strokeStyle = 'rgba(244,242,236,0.95)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, md.pg / TREAT_TK)); ctx.stroke();
+    }
+    if (u.squad === psq.id && u.brk && !u.ctrl && kind < 2) {                // FOLLOW 이탈 병사만 슬롯까지 점선
+      ctx.strokeStyle = 'rgba(44,42,38,0.6)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(u.gx, u.gy); ctx.stroke(); ctx.setLineDash([]);
+    }
     drawn++;
+  }
+  ctx.fillStyle = ORANGE;
+  for (var di = 0; di < dots.length; di += 2) { ctx.beginPath(); ctx.arc(dots[di], dots[di + 1] - 11, 1.5, 0, Math.PI * 2); ctx.fill(); }
+  // 명령 글리프: 분대장(플레이어) 머리 위 8px, 2초 후 사라짐
+  if (st.tick - po.tick < 40 && po.seq > 0) {
+    var L0 = st.units[st.playerId];
+    if (L0.state !== S.DEAD || po.auto) drawGlyph(po.type, po.auto ? po.x : plx, (po.auto ? po.y : ply) - 19);
   }
   // 수류탄(비행 중)
   for (var gi = 0; gi < st.grenades.length; gi++) {
@@ -1151,7 +1826,7 @@ function render(st, alpha, dt) {
   }
   // 플레이어 표식(얇은 고리)
   if (pl.state !== S.DEAD) {
-    ctx.strokeStyle = 'rgba(240,238,232,0.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(plx, ply, 10.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(244,242,236,0.95)'; ctx.lineWidth = 1.75; ctx.beginPath(); ctx.arc(plx, ply, 13.5, 0, Math.PI * 2); ctx.stroke();
   }
   // 6) 예광탄·효과(상한)
   var ev; while ((ev = EVENTS.shift())) onEvent(ev, st);
@@ -1206,7 +1881,32 @@ function render(st, alpha, dt) {
       PREVIEW.on = true; PREVIEW.range = rng; PREVIEW.maxS = ss; PREVIEW.segments = NSEG; PREVIEW.landingDrawn = false; PREVIEW.drag = L;
     }
   }
+  // 10) 화면 좌표 UI: 롱프레스 연필 링(300ms부터 차오름)
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (LP.id !== null && LP.ring > 0) {
+    ctx.strokeStyle = 'rgba(44,42,38,0.85)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(LP.x, LP.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * LP.ring); ctx.stroke();
+    ctx.strokeStyle = 'rgba(244,242,236,0.8)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(LP.x, LP.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * LP.ring); ctx.stroke();
+  }
+  // HOLD 지점 지정 미리보기(반경 48px 점선 원 + 방향)
+  if (HM.on && HM.x !== null) {
+    var hx = (HM.x - vx0) * ZOOM, hy = (HM.y - vy0) * ZOOM;
+    ctx.strokeStyle = HM.bad ? ORANGE : INK; ctx.lineWidth = 1.75; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.arc(hx, hy, HOLD_R * ZOOM, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    if (HM.face !== null) { ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(HM.face) * HOLD_R * ZOOM, hy + Math.sin(HM.face) * HOLD_R * ZOOM); ctx.stroke(); }
+  }
   perf.drawn = drawn; perf.view = [vx0, vy0];
+}
+function drawGlyph(type, x, y) {
+  ctx.lineWidth = 3; ctx.strokeStyle = CREAM; ctx.lineCap = 'round';
+  for (var pass = 0; pass < 2; pass++) {
+    ctx.beginPath();
+    if (type === 'follow') { ctx.moveTo(x - 4, y + 2); ctx.lineTo(x, y - 2); ctx.lineTo(x + 4, y + 2); }
+    else if (type === 'hold') { ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.moveTo(x + 0.8, y); ctx.arc(x, y, 0.8, 0, Math.PI * 2); }
+    else { ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.moveTo(x - 3, y - 3); ctx.lineTo(x + 3, y + 3); ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 3, y + 3); }
+    ctx.stroke(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK;
+  }
 }
 function drawSymbol(x, y, side, r, a) {
   ctx.globalAlpha = a; ctx.fillStyle = SIDE_COL[side].body; ctx.strokeStyle = INK; ctx.lineWidth = LW; ctx.beginPath();
@@ -1226,7 +1926,11 @@ function onEvent(e, st) {
   else if (e.k === 'lost') toast(st.points[e.p].name + ' 거점 중립화');
   else if (e.k === 'crate') toast(e.s === SIDE_BLUE ? '중앙 보급 상자 30초 활성 — 탄약 보충' : '적이 중앙 보급 상자 확보');
   else if (e.k === 'crateEnd' && e.s === SIDE_BLUE) toast('보급 상자 소진(30초 종료)');
-  else if (e.k === 'die' && e.id === st.playerId) toast('전사 — 5초 후 본진 재투입');
+  else if (e.k === 'DEAD' && e.id === st.playerId) { toast('전사 — 5초 후 본진 재투입'); openCards('respawn'); }
+  else if (e.k === 'DOWN' && e.id === st.playerId) toast('부상 — 화면을 1초 길게 눌러 구급 요청');
+  else if (e.k === 'TREAT_DONE' && e.p === st.playerId) toast('치료 완료');
+  else if (e.k === 'ORDER_REJECT') { toast('갈 수 없음'); shake(elHoldBar); }
+  else if (e.k === 'SWITCH' ) toast((e.cls === 'medic' ? '구급병' : '돌격병') + '으로 전환');
 }
 
 /* =====================================================================
@@ -1240,9 +1944,120 @@ var elPts = [$('ptA'), $('ptB'), $('ptC')], elDots = document.querySelectorAll('
 var joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob');
 var input = { mx: 0, my: 0, fire: false, keys: {} }, joy = { id: null, cx: 0, cy: 0 }, fireId = null;
 var hudCache = {};
+/* ---- 1b UI 상태(시뮬레이션 밖, 입력으로만 sim에 전달) ---- */
+var elSquad = $('squad'), elOrdIcon = $('ordIcon'), elEdge = $('edge'), elHeal = $('healBtn'), elHealTxt = $('healTxt'), elMenu = $('ordMenu'),
+    elHoldBar = $('holdBar'), elHoldOk = $('holdOk'), elHoldNo = $('holdNo'), elCards = $('clsCards'), elClsTitle = $('clsTitle'), elChip = $('clsChip');
+var LP = { id: null, x: 0, y: 0, t0: 0, ring: 0 };
+var HEAL = { open: false, lastInput: 0, closedAt: -1e9, reason: '', opens: 0 };
+var HM = { on: false, x: null, y: null, face: null, bad: false, drag: null };
+var MENU = { open: false };
+var CARDS = { open: false, mode: '', sel: 'assault' };
+var pendingCmd = null, pendingHeal = 0, pendingCls = null, pendingSw = null;
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+function screenToWorld(x, y) { return [(cam.vx0 || 0) + x / ZOOM, (cam.vy0 || 0) + y / ZOOM]; }
+function inExcl(x, y) {                                       // 롱프레스 시작 제외 영역(390×844 기준, 하단은 화면 아래 기준)
+  if (x <= 180 && y >= VH - 284 && y <= VH - 34) return true;     // 조이스틱
+  if (x >= VW - 128 && y >= VH - 168 && y <= VH - 34) return true; // 사격 버튼
+  if (y <= 96) return true;                                       // 상단 HUD
+  var r = elSquad.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; // 분대 점 줄
+}
+function openHeal() {
+  HEAL.open = true; HEAL.lastInput = now(); HEAL.opens++;
+  elHealTxt.textContent = healAvailable(ST) === 2 ? '구급 요청' : '바로 치료';
+  elHeal.className = 'on';
+  try { if (navigator.vibrate) navigator.vibrate(15); } catch (er) {}
+}
+function closeHeal(reason) { if (!HEAL.open) return; HEAL.open = false; HEAL.closedAt = now(); HEAL.reason = reason; elHeal.className = ''; }
+function openMenu() { if (HM.on || CARDS.open) return; MENU.open = true; elMenu.className = 'on'; closeHeal('menu'); }
+function closeMenu() { MENU.open = false; elMenu.className = ''; }
+function startHoldMode() { closeMenu(); HM.on = true; HM.x = null; HM.y = null; HM.face = null; HM.bad = false; elHoldBar.className = 'on'; }
+function endHoldMode() { HM.on = false; HM.drag = null; elHoldBar.className = ''; }
+function sendCmd(type, x, y, face) {
+  var sq = ST.squads[ST.units[ST.playerId].squad];
+  pendingCmd = { type: type, x: x, y: y, face: face, seq: sq.order.seq + 1 };
+}
+function openCards(mode) {
+  CARDS.open = true; CARDS.mode = mode; CARDS.sel = ST.units[ST.playerId].ncls || 'assault';
+  elCards.className = 'on'; closeMenu(); closeHeal('cards'); refreshCards();
+}
+function closeCards() { CARDS.open = false; elCards.className = ''; }
+function refreshCards() {
+  var bs = elCards.querySelectorAll('#clsRow button');
+  for (var i = 0; i < bs.length; i++) { var c = bs[i].getAttribute('data-c'); bs[i].className = 'ui-btn' + (c === 'lock' ? ' lock' : '') + (c === CARDS.sel ? ' sel' : ''); }
+}
+function uiTick() {                                           // 매 프레임: 롱프레스·바로 치료 버튼 수명
+  var t = now(), pl = ST.units[ST.playerId];
+  if (LP.id !== null) {
+    var el = t - LP.t0;
+    LP.ring = Math.max(0, Math.min(1, (el - LP_RING_MS) / (LONGPRESS_MS - LP_RING_MS)));
+    if (el >= LONGPRESS_MS) {
+      LP.id = null; LP.ring = 0;
+      if (healAvailable(ST) && !HM.on && !MENU.open && !CARDS.open && t - HEAL.closedAt >= HEAL_REOPEN_MS) openHeal();
+    }
+  }
+  if (HEAL.open) {
+    if (t - HEAL.lastInput > HEAL_IDLE_MS) closeHeal('idle');
+    else if (!healAvailable(ST) || HM.on || MENU.open || CARDS.open) closeHeal('lost');
+  }
+  if (pl.state === S.DEAD) { if (HM.on) endHoldMode(); if (MENU.open) closeMenu(); }
+  if (CARDS.open && CARDS.mode === 'respawn' && pl.state !== S.DEAD) closeCards();
+}
+canvas.addEventListener('pointerdown', function (e) {
+  var x = e.clientX, y = e.clientY; e.preventDefault();
+  if (HM.on) {
+    var w = screenToWorld(x, y), pl = ST.units[ST.playerId];
+    HM.x = w[0]; HM.y = w[1]; HM.face = null; HM.bad = !reachable(ST, w[0], w[1], pl.x, pl.y); HM.drag = { id: e.pointerId, sx: x, sy: y };
+    if (HM.bad) shake(elHoldBar);
+    return;
+  }
+  if (HEAL.open) { closeHeal('outside'); return; }
+  if (LP.id !== null || inExcl(x, y)) return;
+  LP.id = e.pointerId; LP.x = x; LP.y = y; LP.t0 = now(); LP.ring = 0;
+});
+canvas.addEventListener('pointermove', function (e) {
+  if (HM.drag && HM.drag.id === e.pointerId) { var dx = e.clientX - HM.drag.sx, dy = e.clientY - HM.drag.sy; if (dx * dx + dy * dy > 144) HM.face = Math.atan2(dy, dx); }
+  if (LP.id === e.pointerId) { var mx = e.clientX - LP.x, my = e.clientY - LP.y; if (mx * mx + my * my > LP_SLOP * LP_SLOP) { LP.id = null; LP.ring = 0; } }
+});
+function canvasUp(e) { if (HM.drag && HM.drag.id === e.pointerId) HM.drag = null; if (LP.id === e.pointerId) { LP.id = null; LP.ring = 0; } }
+canvas.addEventListener('pointerup', canvasUp);
+canvas.addEventListener('pointercancel', canvasUp);
+elHeal.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); pendingHeal = 1; closeHeal('tap'); });
+elSquad.addEventListener('pointerdown', function (e) { e.preventDefault(); if (ST.units[ST.playerId].state === S.DEAD) return; if (MENU.open) closeMenu(); else openMenu(); });
+elMenu.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  var o = e.target && e.target.getAttribute ? e.target.getAttribute('data-o') : null;
+  if (!o) { closeMenu(); return; }                         // 메뉴 밖 탭 = 취소
+  if (o === 'lock') { shake(elMenu); return; }
+  var pl = ST.units[ST.playerId];
+  if (o === 'follow' || o === 'rally') { sendCmd(o, pl.x, pl.y, null); closeMenu(); }
+  else if (o === 'hold') startHoldMode();
+});
+elHoldOk.addEventListener('pointerdown', function (e) {
+  e.preventDefault(); e.stopPropagation();
+  if (HM.x === null || HM.bad) { toast(HM.bad ? '갈 수 없음' : '지도를 탭해 지점을 고르세요'); shake(elHoldBar); return; }
+  sendCmd('hold', HM.x, HM.y, HM.face); endHoldMode();
+});
+elHoldNo.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); endHoldMode(); });
+elCards.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  var c = e.target && e.target.getAttribute ? e.target.getAttribute('data-c') : null;
+  if (!c) { if (CARDS.mode === 'field') closeCards(); return; }
+  if (c === 'lock') return;
+  CARDS.sel = c; refreshCards();
+  if (CARDS.mode === 'respawn') pendingCls = c;
+  else { pendingSw = c; closeCards(); }
+});
+elChip.addEventListener('pointerdown', function (e) { e.preventDefault(); openCards('field'); });
+window.addEventListener('keydown', function (e) { if (e.code === 'Escape') { closeMenu(); endHoldMode(); closeHeal('back'); if (CARDS.mode === 'field') closeCards(); } });
 function toast(t) { toastText = t; toastUntil = now() + 2200; elToast.textContent = t; elToast.className = 'on'; }
 function layoutHud() {
   var r = joyZone.getBoundingClientRect();
+  // 바로 치료 버튼: 지름 112pt, 중심 (195, 600)(844 높이 기준 비율), 터치 136pt
+  elHeal.style.left = Math.round(VW / 2 - 68) + 'px'; elHeal.style.top = Math.round(VH * 600 / 844 - 68) + 'px';
+  // 원형 메뉴: 점 줄 위, 반경 88pt, 버튼 64pt(위쪽 반원 5칸: 잠김·따라와·여기 지켜·집결·잠김)
+  var mb = elMenu.querySelectorAll('.ui-btn'), cx = VW / 2, cy = VH - 150;
+  for (var i = 0; i < mb.length; i++) { var a = Math.PI + i * Math.PI / 4; mb[i].style.left = Math.round(cx + Math.cos(a) * 88) + 'px'; mb[i].style.top = Math.round(cy + Math.sin(a) * 88) + 'px'; }
   joyBase.style.left = '96px'; joyBase.style.top = Math.max(70, r.height - 110) + 'px';
 }
 function setText(el, key, txt) { if (hudCache[key] !== txt) { hudCache[key] = txt; el.textContent = txt; } }
@@ -1303,18 +2118,30 @@ function updateHud(st, dt) {
     var gw = (p.owner === 0 && p.capBy === SIDE_BLUE ? p.prog : p.owner === SIDE_BLUE && p.prog < 100 ? p.prog : 0) | 0;
     if (hudCache['ptg' + i] !== gw) { hudCache['ptg' + i] = gw; elPts[i].firstElementChild.style.width = gw + '%'; }
   }
-  var sq = st.squads[0];
-  for (i = 0; i < 5 && i < sq.members.length; i++) {
-    var m = st.units[sq.members[i]];
-    // 1b: m.state === S.WOUNDED 이면 'dot wounded' (1.5초 깜빡임) — 1a에서는 발생하지 않음
-    setClass(elDots[i], 'dot' + i, 'dot' + (i === 0 ? ' me' : '') + (m.state === S.DEAD ? ' dead' : '') + (FEATURES.wounds && m.state === S.WOUNDED ? ' wounded' : ''));
+  var sq = st.squads[pl.squad];
+  for (i = 0; i < 5; i++) {
+    var m = i < sq.members.length ? st.units[sq.members[i]] : null, dc = 'dot';
+    if (!m) dc += ' empty';
+    else if (m.state === S.DEAD) dc += ' dead';
+    else if (m.state === S.TREATED) dc += ' treat';
+    else if (m.state === S.WOUNDED || m.state === S.ASSISTED) dc += ' wounded';
+    else if (i === 0) dc += ' me';
+    setClass(elDots[i], 'dot' + i, dc);
   }
+  setText(elOrdIcon, 'ordi', sq.order.type === 'hold' ? '◎' : sq.order.type === 'rally' ? '✱' : '»');
+  setClass(elEdge, 'edge', isDown(pl) ? 'on' : '');
+  var chip = pl.swT > 0 || (pl.safeT >= CHIP_WAIT && canAct(pl) && !CARDS.open);
+  setClass(elChip, 'chipc', 'ui-btn' + (chip ? ' on' : ''));
+  setText(elChip, 'chipt', pl.swT > 0 ? Math.round((1 - pl.swT / SWITCH_TK) * 100) + '%' : '병과');
+  if (CARDS.open && CARDS.mode === 'respawn') setText(elClsTitle, 'clst', '재투입 ' + Math.max(0, Math.ceil(pl.respawn)) + '초 · 병과 선택');
+  else if (CARDS.open) setText(elClsTitle, 'clst', '병과 전환 · 거점 안에서 3초');
   drawCompass(st);
   if (toastUntil && now() > toastUntil) { elToast.className = ''; toastUntil = 0; }
 }
 function joyStart(e) {
   if (joy.id !== null) return;
   e.preventDefault();
+  closeHeal('joy');
   joy.id = e.pointerId;
   var r = joyZone.getBoundingClientRect();
   joy.cx = e.clientX; joy.cy = e.clientY;
@@ -1384,6 +2211,10 @@ function applyInput(st) {
   st.input.fire = !!(input.fire || k.Space || k.KeyJ);
   if (pendingTaps) { st.input.taps = Math.min(EXPOSE_SHOTS, (st.input.taps | 0) + pendingTaps); pendingTaps = 0; }
   if (pendingGren) { st.input.gq = pendingGren; pendingGren = null; }
+  if (pendingCmd) { st.input.cmd = pendingCmd; pendingCmd = null; }
+  if (pendingHeal) { st.input.heal = 1; pendingHeal = 0; }
+  if (pendingCls) { st.input.cls = pendingCls; pendingCls = null; }
+  if (pendingSw) { st.input.sw = pendingSw; pendingSw = null; }
 }
 
 /* =====================================================================
@@ -1406,6 +2237,7 @@ function frame(t) {
   fogAcc += dt;
   if (fogAcc >= 1 / FOG_HZ) { fogAcc = 0; var tf = now(); fogUpdate(ST); pushRing(perf.fogs, now() - tf); }
   var t2 = now();
+  uiTick();
   render(ST, Math.min(1, acc / STEP), dt);
   updateHud(ST, dt);
   var t3 = now();
@@ -1436,12 +2268,23 @@ function postureCounts() {
   });
   return c;
 }
+function careCounts() {
+  var c = { wounded: 0, treating: 0, assisting: 0, medics: 0, kits: 0 };
+  ST.units.forEach(function (u) {
+    if (u.state === S.WOUNDED || u.state === S.ASSISTED || u.state === S.TREATED) c.wounded++;
+    if (u.state === S.TREATING) c.treating++;
+    if (u.state === S.ASSISTING) c.assisting++;
+    if (u.cls === 'medic' && u.state !== S.DEAD) { c.medics++; c.kits += u.kit; }
+  });
+  return c;
+}
 function showPerf() {
-  var p = perfSummary(), c = postureCounts(), pl = ST.units[ST.playerId];
+  var p = perfSummary(), c = postureCounts(), pl = ST.units[ST.playerId], cc = careCounts(), o = ST.squads[pl.squad].order;
   elPerf.textContent = 'fps ' + p.fps.toFixed(0) + '  p95 ' + p.frameP95.toFixed(1) + 'ms\n병사 ' + p.alive + '/' + p.units + '  그림 ' + p.drawn +
     '\nsim ' + p.simAvg.toFixed(2) + ' / p95 ' + p.simP95.toFixed(2) + 'ms\nrender ' + p.renderAvg.toFixed(2) + ' / p95 ' + p.renderP95.toFixed(2) + 'ms\nfog ' + p.fogAvg.toFixed(2) + 'ms  DPR ' + DPR +
     '\n엄폐 ' + c.cover + ' 노출 ' + c.exposed + ' 이동 ' + c.move + '\n열린사격 ' + c.open + ' 재장전 ' + c.reload + ' 제압 ' + c.sup +
-    '\n나: ' + S_NAME[pl.state] + (pl.cv ? '·엄폐권' : '') + '  조준 ' + Math.round(Math.min(1, pl.aim / AIM_T) * 100) + '%';
+    '\n나: ' + S_NAME[pl.state] + (pl.cv ? '·엄폐권' : '') + '  조준 ' + Math.round(Math.min(1, pl.aim / AIM_T) * 100) + '%' +
+    '\n부상 ' + cc.wounded + ' 치료 ' + cc.treating + ' 부축 ' + cc.assisting + '\n구급병 ' + cc.medics + ' kit ' + cc.kits + '  명령 ' + o.type + '#' + o.seq;
 }
 
 /* ---------------- 시작 ---------------- */
@@ -1482,6 +2325,18 @@ window.__RF = {
   hitP: hitP, firePlan: firePlan, grenadeRange: grenadeRange, resupplyTarget: function (u) { return resupplyTarget(ST, u); },
   addUnit: function (side, x, y, state) { return addUnit(ST, side, x, y, state); }, explode: function (x, y, side) { return explode(ST, x, y, side); },
   ring: RING, preview: PREVIEW, postures: function () { return postureCounts(); }, lastThrowDrag: function () { return lastThrowDrag; },
+  // 1b 검수용
+  C1b: { WOUND_BLEED: WOUND_BLEED, WOUND_BLEED2: WOUND_BLEED2, TREAT_TK: TREAT_TK, TREAT_HP: TREAT_HP, GRACE_TK: GRACE_TK, LIFT_TK: LIFT_TK, ASSIST_SPD: ASSIST_SPD,
+    MEDIC_AMMO_FRAC: MEDIC_AMMO_FRAC, MEDIC_DMG: MEDIC_DMG, KIT_MAX: KIT_MAX, KIT_REFILL_TK: KIT_REFILL_TK, CLAIM_TK: CLAIM_TK, ZOOM: ZOOM, SOLDIER_SCALE: SOLDIER_SCALE, ATL: ATL,
+    HOLD_R: HOLD_R, BREAK_R: BREAK_R, RETURN_MUL: RETURN_MUL, CORPSE_TK: CORPSE_TK, NPC_SPEED: NPC_SPEED, PLAYER_SPEED: PLAYER_SPEED },
+  isDown: isDown, applyDamage: function (id, dmg) { applyDamage(ST, ST.units[id], dmg, null); }, healAvailable: function () { return healAvailable(ST); },
+  addUnit1b: function (side, x, y, state, cls) { return addUnit(ST, side, x, y, state, cls); }, startTreat: function (m, p) { startTreat(ST, ST.units[m], ST.units[p]); },
+  startAssist: function (c, p, x, y) { startAssist(ST, ST.units[c], ST.units[p], x, y); }, evacTarget: function (id) { return evacTarget(ST, ST.units[id]); },
+  orderSlot: function (id) { var u = ST.units[id], sq = ST.squads[u.squad]; return orderSlot(ST, sq, u, effOrder(ST, sq, u)); }, reachable: function (x, y) { var p = ST.units[ST.playerId]; return reachable(ST, x, y, p.x, p.y); },
+  medicScore: function (mid, pid) { var u = ST.units[mid], p = ST.units[pid]; localBFS(Math.floor(u.x / TILE), Math.floor(u.y / TILE), LB.R, LB); var steps = bfsAt(LB, p.x, p.y); if (steps < 0) return null;
+    return { steps: steps, score: 100 - steps * TILE / 4 + (p.squad === u.squad ? 20 : 0) + (p.ctrl ? 50 : 0) + (p.bleed < 200 ? 30 : 0) - danger(ST, p) * 40 }; },
+  applyClass: function (id, c) { applyClass(ST.units[id], c); }, hashBuild: function () { hashBuild(ST); },
+  reactDelay: reactDelay, ui: { LP: LP, HEAL: HEAL, HM: HM, MENU: MENU, CARDS: CARDS }, screenToWorld: screenToWorld, care: function () { return careCounts(); },
   ready: false
 };
 boot();
