@@ -1116,7 +1116,7 @@ function draw(){
         ctx.strokeStyle='rgba(255,240,180,.55)';ctx.lineWidth=1.5;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(SX(player.x),SY(player.y)-UH*Z*0.55);ctx.lineTo(sx,sy);ctx.stroke();ctx.setLineDash([]);
         ctx.strokeStyle='rgba(255,240,180,.9)';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(sx,sy,rz,rz*TILT,0,0,7);ctx.stroke();
         ctx.fillStyle='rgba(255,240,180,.95)';ctx.beginPath();ctx.arc(sx,sy,2.5,0,7);ctx.fill();
-        ctx.fillStyle='#ffe9a8';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('수렴 '+Math.round(r)+'px'+(r<= (player.cls==='sniper'?AIM_SNIPER.r1:AIM_RIFLE.r1)*STANCE_AIM[player.stance||0]*MOVE_AIM_MUL+1?' · 최대':''),sx,sy-rz*TILT-8);
+        ctx.fillStyle='#ffe9a8';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('수렴 '+Math.round(r)+'px'+(r<=aimRadius(player,9999)+0.5?' · 최대':''),sx,sy-rz*TILT-8);
       }}
   }
   // 안개
@@ -1160,7 +1160,7 @@ function updateHud(){
   let hp;
   if(P.state==='dead')hp='전사 · 재출격 '+Math.ceil(P.deadT)+'초';
   else if(P.state==='paradrop')hp='강하 · 무장 불가 '+Math.max(0,pd?pd.t:0).toFixed(1)+'초';
-  else if(P.state==='truck')hp='트럭 이동 · '+Math.max(0,Math.ceil(Math.hypot((truck?truck.dx:P.x)-P.x,(truck?truck.dy:P.y)-P.y)/TRUCK.speed))+'초';
+  else if(P.state==='truck')hp=(truck&&truck.state==='boarding'?'트럭 탑승 ':'트럭 이동 · ')+Math.max(0,Math.ceil(Math.hypot((truck?truck.dx:P.x)-P.x,(truck?truck.dy:P.y)-P.y)/TRUCK.speed))+'초';
   else hp='체력 '+Math.ceil(P.hp)+'/'+P.max;
   setText('hHp',hp);
   let am='';
