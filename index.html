@@ -74,7 +74,7 @@ body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb
 <div id="lvlup"></div>
 <div id="bigTruck"><i></i></div>
 <div id="alert"></div>
-<div id="orders"><button data-o="follow" class="on">따라와</button><button data-o="hold">여기 지켜</button><button data-o="attack">거점 돌격</button></div>
+<div id="orders"><button data-o="follow" class="on">따라와</button><button data-o="hold">여기 지켜</button><button data-o="attack">거점 돌격</button><button id="optBtn">⚙</button></div>
 <button id="shopbtn">본진 보급소</button>
 <div class="btn" id="fire"><span style="position:absolute;bottom:8px;font-size:12px">끌어서 조준</span><i id="knob"></i></div>
 <div class="btn" id="gren">수류탄<i id="gknob" style="position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:rgba(255,255,255,.3);pointer-events:none"></i></div>
@@ -84,6 +84,12 @@ body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb
 <div class="btn" id="radio">무전<br>보급</div>
 <div id="msg"></div>
 <div id="perf"></div>
+<div id="optPanel">
+  <h2>설정</h2>
+  <button id="optCam">카메라 앞당김(look-ahead): ON</button>
+  <button id="optMute">사운드: ON</button>
+  <button id="optClose" class="oclose">닫기</button>
+</div>
 <div id="mapPanel">
   <div id="mapTop"><span id="mapInfo">전장 지도 · 탭한 위치에 진격 핀 (반응 225px)</span><button id="pinCancel">✕ 핀 취소</button><button id="mapClose">닫기</button></div>
   <canvas id="mapCv"></canvas>

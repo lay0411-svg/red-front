@@ -4,7 +4,7 @@
 v12(`work/redfront-v12/`)를 베이스로 회의실 방 `f0f92eb77f6f`의 v13 최종 합의안(1차 3대 개편 + 2차 전장 분위기·편의 4선)을 구현했습니다.
 
 - 라이브: https://lay0411-svg.github.io/red-front/?v=13 (성능: `?debug=perf&v=13`)
-- 구성: `work/redfront-v13/` 모듈(`v13_audio_fx.js`, `v12_systems.js`, `part0~5`, `build.py`) → `index.html` 빌드(235,578B) + 기존 에셋 48장 유지(`rf_*.png` 40, `house0~2.png`, `tree0~3.png`, `grass.jpg`). 390×844 세로 기준.
+- 구성: `work/redfront-v13/` 모듈(`v13_audio_fx.js`, `v12_systems.js`, `part0~5`, `build.py`) → `index.html` 빌드(235,823B) + 기존 에셋 48장 유지(`rf_*.png` 40, `house0~2.png`, `tree0~3.png`, `grass.jpg`). 390×844 세로 기준.
 - 분업: 사망 비명·먼 포성 Web Audio 합성 + HUD 연출 헬퍼 모듈(`v13_audio_fx.claude.js` = `window.V13FX`) **Claude(claude.ai)** 작성 → **박비서**가 v13 전체 통합·검증·배포. **Hark(app.hark.com)** 에 v13 소스+사양을 넘겨 독립 검증 병행 의뢰(박비서 구현이 먼저 검증·배포 완료).
 
 ## 조작
