@@ -1455,7 +1455,6 @@ mapCv.addEventListener('touchstart',e=>{ const t=e.changedTouches[0]; if(t)mapTa
 mapCv.addEventListener('click',e=>{ mapTap(e.clientX,e.clientY); });
 miniEl.addEventListener('touchstart',e=>{ e.preventDefault(); if(!miniCollapsed)openMap(); },{passive:false});
 miniEl.addEventListener('click',()=>{ if(!miniCollapsed)openMap(); });
-miniTog.addEventListener('touchstart',e=>{ e.preventDefault(); toggleMini(); },{passive:false});
 miniTog.addEventListener('click',()=>toggleMini());
 pinCancel.onclick=()=>{ clearAdvancePin(false); say('진격 핀 취소'); updatePinButtons(); if(mapOpen){drawBigMap(); mapInfoEl.textContent='전장 지도 · 탭한 위치에 진격 핀 (반응 225px)';} };
 mapClose.onclick=()=>closeMap();
