@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>붉은 전선 · v14-B 모래주머니 진지·야전 텐트·운전병 험비·무전병 포격</title>
+<title>붉은 전선 · v14-B2 험비 자동주행·동승·하차·HP380·NPC 구축</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;background:#111;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:#eee;touch-action:none}
@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;left:0;top:0}
 #mapTop span{font-size:11px;color:#ccc;flex:1;line-height:1.3}
 #mapTop button{min-width:44px;min-height:40px;border-radius:8px;border:1px solid #888;background:rgba(60,30,20,.8);color:#fff;font-size:12px;font-weight:700;padding:4px 8px}
 #pinCancel{background:rgba(140,30,24,.85)!important}
-#bigTruck{position:fixed;right:8px;bottom:calc(24px + env(safe-area-inset-bottom));width:90px;height:8px;border:1px solid #888;background:rgba(0,0,0,.6);border-radius:4px;overflow:hidden;display:none;z-index:22}
+#bigTruck{position:fixed;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:90px;height:8px;border:1px solid #888;background:rgba(0,0,0,.6);border-radius:4px;overflow:hidden;display:none;z-index:22}
 #bigTruck i{display:block;height:100%;width:100%;background:#8fb35a}
 .btn{position:fixed;border-radius:50%;background:rgba(30,30,30,.6);border:2px solid rgba(255,255,255,.35);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700}
 #fire{right:22px;bottom:calc(30px + env(safe-area-inset-bottom));width:104px;height:104px;font-size:13px;background:rgba(160,30,30,.5)}
@@ -42,12 +42,17 @@ canvas{display:block;position:fixed;left:0;top:0}
 #radioSheetInfo{font-size:11px;color:#ccc;white-space:pre-line;line-height:1.4;text-align:center}
 #envHints{position:fixed;left:50%;top:calc(148px + env(safe-area-inset-top));transform:translateX(-50%);font-size:11px;font-weight:700;color:#ffd84a;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:8px;z-index:18;pointer-events:none;text-shadow:0 1px 2px #000;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #stance{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));display:none;flex-direction:row;gap:6px}
-@media (orientation:portrait){#stance{left:8px;transform:none;bottom:calc(246px + env(safe-area-inset-bottom))}}
+@media (orientation:portrait){#stance{left:8px;transform:none;bottom:calc(300px + env(safe-area-inset-bottom))}}
+/* v14-B2: 험비 전용 조작(자동 주행/수동 토글 · 험비 하차) — 탑승 중에만 표시, #ctl3·#stance 자리를 대체 */
+#hvCtl{position:fixed;right:10px;bottom:calc(198px + env(safe-area-inset-bottom));display:none;flex-direction:row;gap:6px;z-index:22}
+#hvCtl button{min-width:52px;min-height:44px;border-radius:10px;border:1px solid #888;background:rgba(0,0,0,.62);color:#fff;font-size:12px;font-weight:700;padding:4px 10px;pointer-events:auto}
+#hvCtl button.on{background:#7a5a1a;border-color:#e0b050}
+#hvExit{background:rgba(140,34,26,.9)!important;border-color:#e05a4a!important}
 #stance button.on,#ctl2 button.on,#ctl3 button.on{background:#7a5a1a;border-color:#e0b050}
 #ctl3 button:disabled{opacity:.55}
-#radio{right:152px;bottom:calc(86px + env(safe-area-inset-bottom));width:54px;height:54px;font-size:11px}
+#radio{right:216px;bottom:calc(86px + env(safe-area-inset-bottom));width:54px;height:54px;font-size:11px}
 #medBtn{background:rgba(30,90,40,.6)}
-#orders{position:fixed;left:8px;top:calc(36px + env(safe-area-inset-top));display:flex;flex-direction:row;gap:5px}
+#orders{position:fixed;left:8px;top:calc(36px + env(safe-area-inset-top));display:flex;flex-direction:row;gap:6px}
 #orders button,#shopbtn{background:rgba(0,0,0,.55);color:#eee;border:1px solid #777;border-radius:8px;padding:6px 10px;font-size:12px;min-height:44px;min-width:44px}
 #orders button.on{background:#7a5a1a;border-color:#e0b050}
 #shopbtn{position:fixed;left:8px;top:calc(88px + env(safe-area-inset-top));display:none}
@@ -98,7 +103,7 @@ canvas{display:block;position:fixed;left:0;top:0}
 #rsGo{width:100%;min-height:64px;border-radius:14px;border:0;background:#a8352a;color:#fff;font-size:17px;font-weight:800;letter-spacing:.5px}
 #rsGo.sel{background:#1f6b3a}
 body.prestart #respawn{display:none!important}
-body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb,body.prestart #xpt,body.prestart #orders,body.prestart #shopbtn,body.prestart #ctl2,body.prestart #ctl3,body.prestart #stance,body.prestart #fire,body.prestart #gren,body.prestart #radio,body.prestart #msg,body.prestart #alert,body.prestart #perf,body.prestart #bigTruck,body.prestart #lvlup,body.prestart #optPanel,body.prestart #envBadge,body.prestart #radioSheet,body.prestart #fortCancel,body.prestart #envHints{display:none!important}
+body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb,body.prestart #xpt,body.prestart #orders,body.prestart #shopbtn,body.prestart #ctl2,body.prestart #ctl3,body.prestart #stance,body.prestart #hvCtl,body.prestart #fire,body.prestart #gren,body.prestart #radio,body.prestart #msg,body.prestart #alert,body.prestart #perf,body.prestart #bigTruck,body.prestart #lvlup,body.prestart #optPanel,body.prestart #envBadge,body.prestart #radioSheet,body.prestart #fortCancel,body.prestart #envHints{display:none!important}
 </style>
 </head>
 <body class="prestart">
@@ -118,6 +123,7 @@ body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb
 <div id="ctl2"><button id="airBtn">폭격 요청</button><button id="medBtn">의무병 호출</button><button id="modeBtn">단발</button><button id="relBtn">재장전</button><button id="flareBtn">조명탄</button></div>
 <div id="ctl3"><button id="truckBtn">분대 트럭</button><button id="planeBtn">낙하산 공수</button><button id="fortBtn">진지 2/3</button><button id="tentBtn">텐트 650</button></div>
 <div id="stance"><button data-s="0" class="on">서서 100%</button><button data-s="1">앉아 50%</button><button data-s="2">엎드려 10%</button></div>
+<div id="hvCtl"><button id="hvMode" type="button">수동</button><button id="hvExit" type="button">험비 하차</button></div>
 <div class="btn" id="radio">무전<br>보급</div>
 <div id="envHints"></div>
 <div id="fortCancel">✕ 취소</div>
@@ -139,7 +145,7 @@ body.prestart #hud,body.prestart #mini,body.prestart #miniTog,body.prestart #xpb
 <div style="display:none"><img id="pz_assault_walk0_0" src="rf_assault_walk0_0.png" alt=""><img id="pz_assault_walk0_1" src="rf_assault_walk0_1.png" alt=""><img id="pz_assault_walk1_0" src="rf_assault_walk1_0.png" alt=""><img id="pz_assault_walk1_1" src="rf_assault_walk1_1.png" alt=""><img id="pz_assault_kneel_0" src="rf_assault_kneel_0.png" alt=""><img id="pz_assault_kneel_1" src="rf_assault_kneel_1.png" alt=""><img id="pz_assault_prone_0" src="rf_assault_prone_0.png" alt=""><img id="pz_assault_prone_1" src="rf_assault_prone_1.png" alt=""><img id="pz_medic_walk0_0" src="rf_medic_walk0_0.png" alt=""><img id="pz_medic_walk0_1" src="rf_medic_walk0_1.png" alt=""><img id="pz_medic_walk1_0" src="rf_medic_walk1_0.png" alt=""><img id="pz_medic_walk1_1" src="rf_medic_walk1_1.png" alt=""><img id="pz_medic_kneel_0" src="rf_medic_kneel_0.png" alt=""><img id="pz_medic_kneel_1" src="rf_medic_kneel_1.png" alt=""><img id="pz_medic_prone_0" src="rf_medic_prone_0.png" alt=""><img id="pz_medic_prone_1" src="rf_medic_prone_1.png" alt=""><img id="pz_sniper_walk0_0" src="rf_sniper_walk0_0.png" alt=""><img id="pz_sniper_walk0_1" src="rf_sniper_walk0_1.png" alt=""><img id="pz_sniper_walk1_0" src="rf_sniper_walk1_0.png" alt=""><img id="pz_sniper_walk1_1" src="rf_sniper_walk1_1.png" alt=""><img id="pz_sniper_kneel_0" src="rf_sniper_kneel_0.png" alt=""><img id="pz_sniper_kneel_1" src="rf_sniper_kneel_1.png" alt=""><img id="pz_sniper_prone_0" src="rf_sniper_prone_0.png" alt=""><img id="pz_sniper_prone_1" src="rf_sniper_prone_1.png" alt=""><img id="pz_artillery_walk0_0" src="rf_artillery_walk0_0.png" alt=""><img id="pz_artillery_walk0_1" src="rf_artillery_walk0_1.png" alt=""><img id="pz_artillery_walk1_0" src="rf_artillery_walk1_0.png" alt=""><img id="pz_artillery_walk1_1" src="rf_artillery_walk1_1.png" alt=""><img id="pz_artillery_kneel_0" src="rf_artillery_kneel_0.png" alt=""><img id="pz_artillery_kneel_1" src="rf_artillery_kneel_1.png" alt=""><img id="pz_artillery_prone_0" src="rf_artillery_prone_0.png" alt=""><img id="pz_artillery_prone_1" src="rf_artillery_prone_1.png" alt=""><img id="img_grass" src="grass.jpg" alt=""><img id="img_tree0" src="tree0.png" alt=""><img id="img_tree1" src="tree1.png" alt=""><img id="img_tree2" src="tree2.png" alt=""><img id="img_tree3" src="tree3.png" alt=""><img id="img_house0" src="house0.png" alt=""><img id="img_house1" src="house1.png" alt=""><img id="img_house2" src="house2.png" alt=""><img id="sp_assault_0" src="rf_assault_0.png" alt=""><img id="sp_assault_1" src="rf_assault_1.png" alt=""><img id="sp_medic_0" src="rf_medic_0.png" alt=""><img id="sp_medic_1" src="rf_medic_1.png" alt=""><img id="sp_sniper_0" src="rf_sniper_0.png" alt=""><img id="sp_sniper_1" src="rf_sniper_1.png" alt=""><img id="sp_artillery_0" src="rf_artillery_0.png" alt=""><img id="sp_artillery_1" src="rf_artillery_1.png" alt=""></div>
 <div class="panel" id="start">
   <h1>붉은 전선</h1>
-  <p>v14-B 모래주머니 진지·야전 텐트·운전병 험비·무전병 포격 · 100 대 100 (총 200명)<br>진지: 유한 휴대 2/3 · 설치 3.2초(협동 4명 0.9초) · HP 480 · 전방 ±60°·60px 차단 · 뒤 36px 포탄 ×0.5 · 밤 시야 ×0.75<br>야전 텐트: 650원 · 3초 · 반경 80px · HP 140 · HP +7/s(밤 +10.5/s) · 스태미나 회복 ×2.0 · 보급 4회/개인 2회<br>운전병: SMG · 이동 +10% · 회전 +25% · 피해 −20% · 본진 좌측 수송 트럭 / 우측 전투 험비(200발 MG·800px·수리 300원·탄환 100원)<br>무전병: 카빈 30+90 · [무전 지원] 지도 지정 → 1.0초 교신 → 1,000원 · 본진 포격(5발·200px) / 전투기 폭격(4발·300×120) · 대공포 60초 과열<br>야간: 연사 시 노출 +60px·6초 · 단발은 은밀(NPC 연사 25%·간격 ×1.5) · 사망 시 병과·거점 리스폰 메뉴</p>
+  <p>v14-B2 험비 자동주행·동승·하차·HP 380 · NPC 자율 구축 · 100 대 100 (총 200명)<br>험비: HP 380 · 정원 5인(운전 1+동승 4) · [수동]/[자동 주행] 토글 · [험비 하차] 즉시 하차 · 따라와 분대원·주변 아군 NPC 자동 동승<br>NPC AI: 본진 자금으로 양 팀이 모래주머니 진지(100원)·야전 텐트(650원)를 전선·거점에 자율 구축 (밤·부상자 다수 시 텐트 우선)<br>진지: 유한 휴대 2/3 · 설치 3.2초(협동 4명 0.9초) · HP 480 · 전방 ±60°·60px 차단 · 뒤 36px 포탄 ×0.5 · 밤 시야 ×0.75<br>야전 텐트: 650원 · 3초 · 반경 80px · HP 140 · HP +7/s(밤 +10.5/s) · 스태미나 회복 ×2.0 · 보급 4회/개인 2회<br>운전병: SMG · 이동 +10% · 회전 +25% · 피해 −20% · 본진 좌측 수송 트럭 / 우측 전투 험비(200발 MG·800px·수리 300원·탄환 100원)<br>무전병: 카빈 30+90 · [무전 지원] 지도 지정 → 1.0초 교신 → 1,000원 · 본진 포격(5발·200px) / 전투기 폭격(4발·300×120) · 대공포 60초 과열<br>야간: 연사 시 노출 +60px·6초 · 단발은 은밀(NPC 연사 25%·간격 ×1.5) · 사망 시 병과·거점 리스폰 메뉴</p>
   <div class="row" id="teams">
     <div class="card sel" data-t="0"><b>청색 동맹</b>남쪽 본진 · 소총 M1 계열</div>
     <div class="card" data-t="1"><b>회색 연합</b>북쪽 본진 · 소총 K98 계열</div>
@@ -2050,7 +2056,9 @@ window.V14A2={
 };
 })();
 
-/* v14b_systems.js — 붉은 전선 v14-B (박비서 통합 구현)
+/* v14b_systems.js — 붉은 전선 v14-B2 (v14-B + 험비 자동주행·동승·하차·HP380 + NPC 자율 진지·텐트 구축)
+   v14-B2 추가: ⑤ NPC AI 자율 구축(양 팀 본진 자금 소비 · 진지 100원/8s · 텐트 650원/22s·밤/부상자 8s) · 험비 HP380·정원 5인(동승4)·자동/수동·즉시 하차 · 전체 HUD 390px 겹침 0
+   v14-B (박비서 통합 구현)
    ① 모래주머니 진지(유한 휴대 2/3 · 협동 설치 3.2~0.9s · HP480 · 전방 ±60°·60px 총탄 차단 · 뒤 36px 포탄 ×0.5 · 팀12/동적24)
    ② 야간 단발 교전(연사 노출 +60px·6초 / NPC 연사 25%·간격 ×1.5·전진 중지 · 진지 야간 시야 ×0.75·최소 명중 15%) · 야전 텐트(650원·3s·80px·HP140·HP +7/+10.5s·스태미나 ×2.0·보급 4/2회)
    ③ 운전병 병과(driver) · 본진 좌측 무료 수송 트럭 / 우측 전투 험비(본진 5,000원) · 험비 HP600·230px/s(운전병 253)·상부 MG 200발·800px·과열 · 본진 정차 수리 300원+탄환 100원 · 65% 도탄
@@ -2067,17 +2075,21 @@ var CFG={
     heal:7,nightMul:1.5,quietT:3,supplyTent:4,supplyPlayer:2,ammo:30,gren:1,kit:1,sandbag:1,offset:40},
   NIGHT:{exposeR:60,exposeT:6,npcBurst:0.25,npcGapMul:1.5,fortVision:0.75,fortMinHit:0.15},
   DRV:{spdMul:1.10,rotMul:1.25,dmgMul:0.80,repair:20},
-  HUMVEE:{cost:5000,hp:600,speed:230,rot:90,turretRange:800,ammo:200,dmg:16,rof:0.1,spread:4,overheatShots:30,overheatT:2.5,
+  HUMVEE:{cost:5000,hp:380,speed:230,rot:90,turnRate:330,turretRange:800,ammo:200,dmg:16,rof:0.1,spread:4,overheatShots:30,overheatT:2.5,
+    cap:5,seats:4,boardR:56,passengerR:90,squadR:130,autoStopR:260,autoArrive:70,autoSpeedMul:0.88,
     zoneR:110,zones:{truckDX:-170,truckDY:-40,truckR:90,combatDX:170,combatDY:-40,combatR:110},
     repairCost:300,ammoCost:100,ricochet:0.65,penMin:1,penMax:2,sniperDmg:12,infMgDmg:4,mgDmg:16,
     grenMul:4.0,artyMul:4.5,explR:70,crewDmg:40,stunT:1.0,npcBurstN:5,npcAcc:0.7,npcGap:1.2,otherSpeedMul:0.7,otherRotMul:0.7},
+  NPCBUILD:{fortCost:100,fortCd:8,fortAttempts:14,tentCd:22,tentQuickCd:8,tentWounded:6,tentAttempts:16},
   RADIO:{hp:95,spd:45,mag:30,reserve:90,range:320,dmg:13,rof:0.18,spread:0.07,cost:1000,commT:1.0,cdArty:25,cdCas:35,
     artyPrep:1.0,artySpd:1050,artyNum:5,artyGap:0.2,artyDmg:60,artyR:60,artyZone:200,artyWarn:1.5,
     casSpd:1250,casNum:4,casGap:0.12,casDmg:70,casR:70,casStripW:300,casStripH:120,casOff:[-120,-40,40,120],casLat:40,
     casWarn:{engine:2.0,shadow:1.5,strip:0.8},aaR:1000,aaGap:0.25,aaOverWin:[0.75,1.75],aaOverheat:60,aaHQGuns:3,
     casOrigin:[[5000,12580],[5000,20]]}
 };
-var FORT=CFG.FORT,TENT=CFG.TENT,NIGHT=CFG.NIGHT,HV=CFG.HUMVEE,RAD=CFG.RADIO;
+var FORT=CFG.FORT,TENT=CFG.TENT,NIGHT=CFG.NIGHT,HV=CFG.HUMVEE,RAD=CFG.RADIO,NB=CFG.NPCBUILD;
+var npcCd={fort:[0,0],tent:[0,0]}; // v14-B2: NPC 자율 구축 팀별 쿨다운(초)
+var npcSpend={fort:[0,0],tent:[0,0]}; // v14-B2: NPC 자율 구축 팀별 본진 자금 지출 누계
 
 var forts=[],tents=[],humvees=[],fortSeq=0,tentSeq=0,hvSeq=0;
 var preview=null,build=null,holdBtn=null;
@@ -2086,7 +2098,7 @@ var CELL=100;
 var radio={mode:'idle',tx:0,ty:0,comm:null,cdArty:0,cdCas:0,commBlink:0,lastSheet:null};
 var aaHQ=[[0,0,0],[0,0,0]],aaPt=[]; // 과열 잔여(초)
 var strikes=[]; // {kind,team,tx,ty,ang,r,h:tick 도착, warnShown...}
-var stats={fortsBuilt:0,fortsDestroyed:0,tentsBuilt:0,tentsDestroyed:0,ricochets:0,penetrations:0,humveesLost:0,humveeRepairs:0,humveeRearms:0,artyFired:0,casFired:0,aaIntercepts:0,aaOverheats:0,comms:0,commCancels:0,autoNightShots:0,singleNightShots:0,exposeEvents:0,tentSupplies:0,tentHeal:0,fortBuilds:0,fortCancels:0,tentCancels:0,demolitions:0};
+var stats={fortsBuilt:0,fortsDestroyed:0,tentsBuilt:0,tentsDestroyed:0,ricochets:0,penetrations:0,humveesLost:0,humveeRepairs:0,humveeRearms:0,artyFired:0,casFired:0,aaIntercepts:0,aaOverheats:0,comms:0,commCancels:0,autoNightShots:0,singleNightShots:0,exposeEvents:0,tentSupplies:0,tentHeal:0,fortBuilds:0,fortCancels:0,tentCancels:0,demolitions:0,npcForts:0,npcTents:0,npcFortSpend:0,npcTentSpend:0,passengerBoards:0,autoToggles:0,autoArrives:0};
 var initDone=false;
 
 function el(id){ return document.getElementById(id); }
@@ -2306,12 +2318,6 @@ function tick1s(){
       }
     }
   }
-  // 진지 근접 철거(적 NPC 2초 · 같은 판정 공유)
-  for(var k=forts.length-1;k>=0;k--){
-    var f=forts[k],enemy=false;
-    for(var m=0;m<units.length;m++){ var v=units[m]; if(v.team===f.team||v.state!=='alive'||v.isPlayer)continue; if(Math.hypot(v.x-f.x,v.y-f.y)<=FORT.demolishR){enemy=true;break;} }
-    if(enemy){ f.demolish+=1; if(f.demolish>=FORT.demolishT){ stats.demolitions++; collapseFort(f); } } else f.demolish=0;
-  }
   // 험비 본진 정차 정비: 수리 300원 + 탄환 100원
   for(var h=0;h<humvees.length;h++){
     var hv=humvees[h]; if(hv.state==='dead')continue;
@@ -2328,6 +2334,90 @@ function tick1s(){
     var any=humvees.some(function(x){return x.team===tm&&x.state!=='dead';});
     if(!any&&HQS[tm].fund>=HV.cost){ HQS[tm].fund-=HV.cost; spawnHumvee(tm); say2(TEAM[tm].name+' 전투 험비 재출고 (−'+HV.cost+'원 본진 자금)'); }
   }
+  // v14-B2: NPC AI 자율 진지·야전 텐트 구축 (양 팀 대칭 · 1초 코루틴)
+  npcBuildTick();
+}
+
+/* =======================================================================
+   ⑤ v14-B2: NPC AI 자율 진지·야전 텐트 구축 (본진 자금 실소비 · 양 팀 대칭)
+   ======================================================================= */
+function countTeamForts(team){ var n=0; for(var i=0;i<forts.length;i++)if(forts[i].team===team)n++; return n; }
+function countTeamTents(team){ var n=0; for(var i=0;i<tents.length;i++)if(tents[i].team===team)n++; return n; }
+function enemyDirAngle(team,x,y){ var eh=HQS[1-team]; return Math.atan2(eh.y-y,eh.x-x); } // 적 본진 방향 = 진지 정면
+function enemyNearSite(team,x,y,r){ var r2=r*r; for(var i=0;i<units.length;i++){ var v=units[i]; if(v.team===team||v.state!=='alive')continue; var dx=v.x-x,dy=v.y-y; if(dx*dx+dy*dy<=r2)return true; } return false; }
+function npcFortAnchors(team){
+  var out=[];
+  try{ for(var i=0;i<FRONT_PTS.length;i++){ var p=POINTS[FRONT_PTS[i]]; if(p.own===team) out.push({x:p.x,y:p.y}); } }catch(e){}
+  try{ var fi=frontInfo(); var frontY=fi.frontY; var best=null,bd=1e9;
+    for(var k=0;k<units.length;k++){ var u=units[k]; if(u.isPlayer||u.state!=='alive'||u.team!==team)continue; var dy=Math.abs(u.y-frontY); var d=dy+Math.abs(u.x-5000)*0.12-(u.aiState==='combat'?140:0); if(d<bd){bd=d;best=u;} }
+    if(best) out.push({x:best.x,y:best.y}); // 교전 밀집 구역(최전선 아군)
+  }catch(e){}
+  try{ for(var r=0;r<3;r++){ var q=POINTS[(team===0?0:6)+r]; if(q.own===team) out.push({x:q.x,y:q.y}); } }catch(e){}
+  return out;
+}
+function findFortSite(team){
+  var anchors=npcFortAnchors(team); if(!anchors.length)return null;
+  for(var ai=0;ai<anchors.length;ai++){
+    var an=anchors[ai]; var a0=enemyDirAngle(team,an.x,an.y); var cx=Math.cos(a0), sy=Math.sin(a0);
+    for(var t=0;t<NB.fortAttempts;t++){
+      var dd=rnd(50,140), lat=rnd(-110,110);
+      var x=an.x+cx*dd-sy*lat, y=an.y+sy*dd+cx*lat;
+      if(x<30||y<30||x>W-30||y>H-30)continue;
+      if(!validate('fort',x,y).ok)continue;
+      if(enemyNearSite(team,x,y,90))continue;
+      return {x:x,y:y,ang:enemyDirAngle(team,x,y)};
+    }
+  }
+  return null;
+}
+function findTentSite(team){
+  var anchors=[];
+  try{ for(var i=0;i<FRONT_PTS.length;i++){ var p=POINTS[FRONT_PTS[i]]; if(p.own===team) anchors.push({x:p.x,y:p.y}); } }catch(e){}
+  try{ for(var r=0;r<3;r++){ var q=POINTS[(team===0?0:6)+r]; if(q.own===team) anchors.push({x:q.x,y:q.y}); } }catch(e){}
+  anchors.push({x:HQS[team].x,y:HQS[team].y});
+  for(var ai=0;ai<anchors.length;ai++){
+    var an=anchors[ai]; var a0=enemyDirAngle(team,an.x,an.y); var bx=-Math.cos(a0), by=-Math.sin(a0), px=-Math.sin(a0), py=Math.cos(a0);
+    for(var t=0;t<NB.tentAttempts;t++){
+      var dd=rnd(110,220), lat=rnd(-120,120);
+      var x=an.x+bx*dd+px*lat, y=an.y+by*dd+py*lat; // 적 반대(후방) 방향
+      if(x<30||y<30||x>W-30||y>H-30)continue;
+      if(!validate('tent',x,y).ok)continue;
+      if(enemyNearSite(team,x,y,170))continue;
+      return {x:x,y:y,ang:enemyDirAngle(team,x,y)};
+    }
+  }
+  return null;
+}
+function npcTryBuildFort(team){
+  var hq=HQS[team]; if(!hq||(hq.rebuilding&&!hq.rebuildPaid))return false;
+  if(countTeamForts(team)>=FORT.teamCap||forts.length>=FORT.maxAll)return false;
+  if(hq.fund<NB.fortCost)return false;
+  var site=findFortSite(team); if(!site)return false;
+  hq.fund-=NB.fortCost; npcSpend.fort[team]+=NB.fortCost; addFort(team,site.x,site.y,site.ang); stats.npcForts++; stats.npcFortSpend+=NB.fortCost;
+  return true;
+}
+function npcTryBuildTent(team){
+  var hq=HQS[team]; if(!hq||(hq.rebuilding&&!hq.rebuildPaid))return false;
+  if(countTeamTents(team)>=TENT.teamCap||tents.length>=TENT.maxAll)return false;
+  if(hq.fund<TENT.cost)return false;
+  var site=findTentSite(team); if(!site)return false;
+  hq.fund-=TENT.cost; npcSpend.tent[team]+=TENT.cost; addTent(team,site.x,site.y,site.ang); stats.npcTents++; stats.npcTentSpend+=TENT.cost;
+  return true;
+}
+function npcBuildTick(){
+  for(var team=0;team<2;team++){
+    var hq=HQS[team]; if(!hq)continue;
+    if(hq.rebuilding&&!hq.rebuildPaid)continue; // 사령부 재건 자금 우선
+    var nt=night(); var wounded=0;
+    for(var ui=0;ui<units.length;ui++){ var u=units[ui]; if(u.isPlayer||u.team!==team||u.state!=='alive')continue; if(u.hp<u.max*0.5)wounded++; }
+    var quick=(nt||wounded>=NB.tentWounded); // 밤 또는 아군 부상자 다수 → 텐트 우선(쿨 8초)
+    if(npcCd.tent[team]<=0&&countTeamTents(team)<TENT.teamCap&&tents.length<TENT.maxAll&&hq.fund>=TENT.cost){
+      if(npcTryBuildTent(team)) npcCd.tent[team]=quick?NB.tentQuickCd:NB.tentCd;
+    }
+    if(npcCd.fort[team]<=0&&countTeamForts(team)<FORT.teamCap&&forts.length<FORT.maxAll&&hq.fund>=NB.fortCost){
+      if(npcTryBuildFort(team)) npcCd.fort[team]=NB.fortCd;
+    }
+  }
 }
 
 /* =======================================================================
@@ -2338,31 +2428,64 @@ function spawnHumvee(team){
   var hq=HQS[team]; var z=zoneOf(team).combat;
   var pos=nearWalk(z.x,z.y);
   var h={id:++hvSeq,team:team,x:pos.x,y:pos.y,ang:team?Math.PI/2:-Math.PI/2,hp:HV.hp,maxHp:HV.hp,ammo:HV.ammo,maxAmmo:HV.ammo,heat:0,overheatT:0,
-    state:'idle',speed:0,driverId:null,stopped:true,deadT:0,cd:0,t:0,hitFlash:0,gunnerT:0};
+    state:'idle',speed:0,driverId:null,stopped:true,deadT:0,cd:0,t:0,hitFlash:0,gunnerT:0,
+    auto:false,autoState:'manual',passengers:[],autoTarget:null,autoEnemy:0}; // v14-B2: 자동 주행 상태 · 동승 NPC id 목록(최대 4)
   humvees.push(h); return h;
 }
+function passengerCount(h){ return (h&&h.passengers)?h.passengers.length:0; }
+function crewCount(h){ return 1+passengerCount(h); } // v14-B2: 운전석 1 + 동승석 4 = 총 5인
+function findUnitById(id){ try{ for(var i=0;i<units.length;i++) if(units[i].id===id) return units[i]; }catch(e){} return null; }
 function driving(P){ return !!(P&&P.inHumvee&&P.state==='alive'); }
 function humveeOf(P){ if(!P||!P.inHumvee)return null; return humvees.find(function(h){return h.id===P.inHumveeId;})||null; }
 function boardHumvee(P,h){
   if(!P||!h||P.state!=='alive'||h.state==='dead'||driving(P)||h.team!==P.team)return false; // 적 험비 탑승 금지
   if(Math.hypot(P.x-h.x,P.y-h.y)>60)return false;
+  if(h.state==='crew'&&h.driverId&&h.driverId!==P.id)return false; // v14-B2: 이미 다른 탑승자가 운전 중
   h.state='crew'; h.driverId=P.id; P.inHumvee=true; P.inHumveeId=h.id; P.inHumveeH=null;
+  if(!h.passengers)h.passengers=[];
+  if(!h.auto){ h.autoState='manual'; }
   try{ aiming=false; aimStick.id=null; knob.style.transform=''; }catch(e){}
-  say2('험비 탑승 — 조이스틱: 위/아래 주행·후진, 좌우 회전 · 정차 중 사격 버튼으로 상부 MG '+h.maxAmmo+'발 (사거리 '+HV.turretRange+'px)');
+  say2('험비 탑승 — [수동]/[자동 주행] 전환 · [험비 하차] 즉시 하차 · 정원 '+HV.cap+'인(동승 '+HV.seats+'명 자동)');
   return true;
+}
+function boardPassenger(h,u){
+  if(!h||!u||u.isPlayer||u.state!=='alive'||u.inHumvee||u.truckId||h.team!==u.team||h.state==='dead')return false;
+  if(!h.passengers)h.passengers=[];
+  if(h.passengers.length>=HV.seats)return false;
+  u.inHumvee=true; u.inHumveeId=h.id; u.path=null; u.holdSpot=null; u.holdUntil=0; u.vx=u.vy=0; u.moveT=0; u.x=h.x; u.y=h.y;
+  h.passengers.push(u.id); stats.passengerBoards++;
+  return true;
+}
+function dismountPassengers(h,opts){
+  if(!h||!h.passengers||!h.passengers.length)return 0;
+  opts=opts||{};
+  var ids=h.passengers.slice(); h.passengers=[];
+  var n=ids.length, got=0;
+  for(var i=0;i<n;i++){
+    var u=findUnitById(ids[i]); if(!u)continue;
+    if(u.inHumveeId&&u.inHumveeId!==h.id)continue;
+    u.inHumvee=false; u.inHumveeId=0;
+    var a=(h.ang||0)+Math.PI/2+(i-(n-1)/2)*(Math.PI/Math.max(1,Math.min(4,n))); // 차량 양옆으로 흩어져 안전 하차
+    var pos=nearWalk(h.x+Math.cos(a)*(34+(i%2)*10),h.y+Math.sin(a)*(34+(i%2)*10));
+    u.x=pos.x; u.y=pos.y; u.vx=u.vy=0; u.path=null; u.cover=null; u.covT=0; u.covTgt=null; u.holdSpot=null; u.holdUntil=0;
+    if(opts.destroyed){ u.stunT=HV.stunT; try{ hurt(u,HV.crewDmg,opts.src||null); }catch(e){} }
+    else { u.aiState='recover'; u.pingUntil=curTick()+12; }
+    got++;
+  }
+  return got;
 }
 function disembarkHumvee(P){
   P=P||player; var h=humveeOf(P); if(!h)return false;
-  h.driverId=null; h.state='idle'; h.speed=0; h.stopped=true; P.inHumvee=false; P.inHumveeId=0;
+  h.driverId=null; h.state='idle'; h.speed=0; h.stopped=true; h.auto=false; h.autoState='manual'; P.inHumvee=false; P.inHumveeId=0;
   var a=(h.ang||0)+Math.PI/2; var pos=nearWalk(h.x+Math.cos(a)*34,h.y+Math.sin(a)*34); P.x=pos.x; P.y=pos.y; P.vx=P.vy=0; P.noBoard=h.id; // 방금 내린 험비 재탑승 방지(70px 벗어나면 해제)
-  say2('험비 하차'); return true;
+  var np=dismountPassengers(h,{}); // v14-B2: 동승한 분대원·아군 NPC도 차량 주변에 전원 하차
+  say2('험비 하차'+(np?' — 동승 '+np+'명 함께 하차':''));
+  return true;
 }
 function destroyHumvee(h,src){
   if(!h||h.state==='dead')return;
-  h.state='dead'; h.deadT=2.0; stats.humveesLost++;
+  h.state='dead'; h.deadT=2.0; stats.humveesLost++; h.auto=false; h.autoState='manual'; h.driverId=null;
   try{ var f=spawnFx(h.x,h.y,0.6,'boom'); if(f)f.r=HV.explR; snd('boom',h.x,h.y,{}); }catch(e){}
-  var dId=h.driverId; h.driverId=null;
-  var d=humvees.find(function(x){return x===h;});
   if(player&&player.inHumvee&&player.inHumveeId===h.id){
     player.inHumvee=false; player.inHumveeId=0; player.inHumveeH=null;
     var pos=nearWalk(h.x+rnd(-26,26),h.y+rnd(-20,20)); player.x=pos.x; player.y=pos.y; player.vx=player.vy=0; player.stunT=HV.stunT;
@@ -2370,27 +2493,76 @@ function destroyHumvee(h,src){
     say2('험비 파괴! 탑승자 피해 '+HV.crewDmg+' · '+HV.stunT+'초 기절 · 강제 하차');
     try{ hurt(player,HV.crewDmg,src||null); }catch(e){}
   }
+  dismountPassengers(h,{destroyed:true,src:src||null}); // v14-B2: 동승자도 40 피해·1초 기절 후 차량 주변으로 강제 하차
 }
 function hurtDriverMul(v){ return (v&&v.cls==='driver')?CFG.DRV.dmgMul:1; }
 
+function autoTarget(h){
+  try{ if(typeof pin!=='undefined'&&pin&&pin.team===h.team) return {x:pin.x,y:pin.y,kind:'pin',name:'지도 진격 핀'}; }catch(e){} // 지도 진격 핀 우선
+  try{ if(typeof bestAttackPoint==='function'){ var tp=bestAttackPoint(h.team,h.x,h.y); if(tp) return {x:tp.x,y:tp.y+(h.team===0?70:-70),kind:'front',name:tp.name||'전선 목표'}; } }catch(e){} // 가장 가까운 접전/전선 목표
+  return null;
+}
+function nearestEnemyTo(h,r){ var best=null,bd=r; try{ for(var i=0;i<units.length;i++){ var v=units[i]; if(v.team===h.team||v.state!=='alive')continue; var d=Math.hypot(v.x-h.x,v.y-h.y); if(d<bd){bd=d;best=v;} } }catch(e){} return best; }
+function autoDriveTick(P,h,dt,maxSpd,rot){
+  var tgt=autoTarget(h); h.autoTarget=tgt?{x:+tgt.x.toFixed(1),y:+tgt.y.toFixed(1),kind:tgt.kind,name:tgt.name||''}:null;
+  // 적 발견(반경 260px) → 정지·감속하고 정차 중 상부 MG 사격 가능
+  var en=nearestEnemyTo(h,HV.autoStopR);
+  if(en){ h.autoState='enemy'; h.autoEnemy=en.id; h.speed+=(0-h.speed)*Math.min(1,dt*8); if(Math.abs(h.speed)<1.5)h.speed=0; h.stopped=true; return; }
+  h.autoEnemy=0;
+  if(!tgt){ h.autoState='idle'; h.speed+=(0-h.speed)*Math.min(1,dt*8); if(Math.abs(h.speed)<1.5)h.speed=0; h.stopped=true; return; }
+  var dx=tgt.x-h.x,dy=tgt.y-h.y,d=Math.hypot(dx,dy);
+  if(d<=HV.autoArrive){ if(h.autoState!=='arrived')stats.autoArrives++; h.autoState='arrived'; h.speed+=(0-h.speed)*Math.min(1,dt*8); if(Math.abs(h.speed)<1.5)h.speed=0; h.stopped=true; return; }
+  var des=Math.atan2(dy,dx);
+  // 장애물·건물 우회: 전방 look 지점이 막혔으면 좌우 대안 각도(±29°~±143°) 중 가장 덜 꺾이는 통로 선택
+  var look=Math.max(40,24+Math.abs(h.speed)*0.26);
+  var chosen=des;
+  if(!canWalk(h.x+Math.cos(des)*look,h.y+Math.sin(des)*look)||!canWalk(h.x+Math.cos(des)*look*0.55,h.y+Math.sin(des)*look*0.55)){
+    var offs=[0.5,-0.5,0.9,-0.9,1.3,-1.3,1.7,-1.7,2.1,-2.1,2.5,-2.5]; var found=false;
+    for(var i=0;i<offs.length;i++){ var a=des+offs[i]; if(canWalk(h.x+Math.cos(a)*look,h.y+Math.sin(a)*look)&&canWalk(h.x+Math.cos(a)*look*0.55,h.y+Math.sin(a)*look*0.55)&&canWalk(h.x+Math.cos(a)*26,h.y+Math.sin(a)*26)){ chosen=a; found=true; break; } }
+    if(!found){ h.autoState='blocked'; h.speed+=(0-h.speed)*Math.min(1,dt*8); if(Math.abs(h.speed)<1.5)h.speed=0; h.stopped=true; return; }
+  }
+  var diff=angDiff(chosen,h.ang);
+  h.ang+=clamp(diff,-rot*dt,rot*dt);
+  var align=Math.cos(angDiff(chosen,h.ang));
+  var tSpd=maxSpd*HV.autoSpeedMul*(Math.abs(diff)>0.7?0.45:(align<0?0.2:(0.55+0.45*align)));
+  h.autoState='drive';
+  h.speed+=(tSpd-h.speed)*Math.min(1,dt*4);
+}
 function drive(P,dt,joy,keys){
   var h=humveeOf(P); if(!h)return;
-  var fwd=0,turn=0;
-  if(joy&&joy.id!==null&&Math.hypot(joy.dx,joy.dy)>8){ fwd=clamp(-joy.dy/46,-1,1); turn=clamp(joy.dx/46,-1,1); }
-  if(keys){ if(keys.w||keys.arrowup)fwd=Math.max(fwd,1); if(keys.s||keys.arrowdown)fwd=Math.min(fwd,-1); if(keys.a||keys.arrowleft)turn=Math.min(turn,-1); if(keys.d||keys.arrowright)turn=Math.max(turn,1); }
   var isDrv=P.cls==='driver';
   var maxSpd=HV.speed*(isDrv?CFG.DRV.spdMul:HV.otherSpeedMul);
-  var rot=HV.rot*(isDrv?CFG.DRV.rotMul:HV.otherRotMul)*Math.PI/180;
-  if(Math.abs(turn)>0.1)h.ang+=turn*rot*dt;
-  var target=fwd*maxSpd; h.speed+=(target-h.speed)*Math.min(1,dt*(Math.abs(fwd)>0.1?4:8));
-  if(Math.abs(h.speed)<1.5)h.speed=0;
+  var rot=HV.turnRate*(isDrv?CFG.DRV.rotMul:HV.otherRotMul)*Math.PI/180; // v14-B2: 330°/s(운전병 412.5 · 타 병과 231) — 기존 90°/s
+  if(h.auto){
+    autoDriveTick(P,h,dt,maxSpd,rot); // v14-B2 자동 주행: 진격 핀/전선 목표로 우회 주행 · 적 발견/도착 시 정지
+  } else {
+    var jm=0,ja=0,jOn=false;
+    if(joy&&joy.id!==null){ var jx=joy.dx,jy=joy.dy; jm=Math.hypot(jx,jy); if(jm>8){ jOn=true; ja=Math.atan2(jy,jx); } }
+    var kTurn=0,kFwd=0;
+    if(keys){ if(keys.w||keys.arrowup)kFwd=Math.max(kFwd,1); if(keys.s||keys.arrowdown)kFwd=Math.min(kFwd,-1); if(keys.a||keys.arrowleft)kTurn-=1; if(keys.d||keys.arrowright)kTurn+=1; }
+    if(kTurn!==0)h.ang+=kTurn*rot*dt;
+    var target=0;
+    if(jOn){
+      var diff=angDiff(ja,h.ang); h.ang+=clamp(diff,-rot*dt,rot*dt); // v14-B2 수동: 조이스틱 목표 각도로 부드럽게 추종(제자리 선회 포함)
+      var mag=Math.min(1,jm/46); var al=Math.cos(angDiff(ja,h.ang));
+      target=al<0?maxSpd*mag*0.25*Math.max(0,1+al):maxSpd*mag*(0.55+0.45*al);
+      if(kFwd>0)target=Math.max(target,kFwd*maxSpd); else if(kFwd<0)target=Math.min(target,kFwd*maxSpd);
+    } else if(kFwd!==0) target=kFwd*maxSpd;
+    h.speed+=(target-h.speed)*Math.min(1,dt*(Math.abs(target)>0.1?4:8));
+    if(Math.abs(h.speed)<1.5)h.speed=0;
+    h.autoState='manual';
+  }
   if(h.speed!==0){
     var nx=h.x+Math.cos(h.ang)*h.speed*dt,ny=h.y+Math.sin(h.ang)*h.speed*dt;
-    if(canWalk(nx,ny)){ h.x=clamp(nx,20,W-20); h.y=clamp(ny,20,H-20); } else h.speed=0;
+    if(canWalk(nx,ny)){ h.x=clamp(nx,20,W-20); h.y=clamp(ny,20,H-20); }
+    else if(canWalk(nx,h.y)){ h.x=clamp(nx,20,W-20); h.speed*=0.8; } // 건물·물가에 막히면 옆으로 미끄러짐
+    else if(canWalk(h.x,ny)){ h.y=clamp(ny,20,H-20); h.speed*=0.8; }
+    else h.speed=0;
   }
   h.stopped=Math.abs(h.speed)<5;
   h.t+=dt; h.hitFlash=Math.max(0,(h.hitFlash||0)-dt);
   P.x=h.x; P.y=h.y; P.vx=P.vy=0; P.stance=0; P.ang=h.ang; P.moveT=0;
+  if(h.passengers&&h.passengers.length){ for(var pi=0;pi<h.passengers.length;pi++){ var pu=findUnitById(h.passengers[pi]); if(pu&&pu.inHumveeId===h.id){ pu.x=h.x; pu.y=h.y; pu.vx=pu.vy=0; } } } // v14-B2 동승자 동기화
   if(h.cd>0)h.cd=Math.max(0,h.cd-dt);
   // NPC 사수 자동 사격 (이동 중에도 4~6발 점사 · 70% 명중)
   if(h.gunnerT>0)h.gunnerT-=dt;
@@ -2418,6 +2590,33 @@ function fireHumveeShot(h,a){
   try{ b.veh=true; b.ownerTeam=h.team; }catch(e){}
   try{ spawnFx(mx,my,0.35,'smoke'); if(typeof V14ENV!=='undefined')V14ENV.spawnMuzzle(mx,my,a); snd('gun',h.x,h.y,{weapon:'MG'}); }catch(e){}
   return true;
+}
+function autoToggle(P){
+  P=P||player; var h=humveeOf(P); if(!h)return false;
+  h.auto=!h.auto; h.autoState=h.auto?'drive':'manual'; stats.autoToggles++;
+  if(h.auto){
+    var t=autoTarget(h);
+    try{ aiming=false; aimStick.id=null; knob.style.transform=''; }catch(e){}
+    if(t) say2('자동 주행 ON → '+(t.name||'전선 목표')+' 방향 (적 발견·도착 시 정지, 탭하면 수동)');
+    else say2('자동 주행 ON — 목표 없음 (지도 진격 핀을 지정하세요)');
+  } else say2('수동 운전 — 조이스틱 방향으로 회전·주행');
+  return h.auto;
+}
+function passengerScan(P,h){
+  if(!h||h.state!=='crew'||h.driverId!==P.id)return;
+  if(!h.passengers)h.passengers=[];
+  for(var i=h.passengers.length-1;i>=0;i--){ var u0=findUnitById(h.passengers[i]); if(!u0||u0.state!=='alive'||!u0.inHumvee||u0.inHumveeId!==h.id) h.passengers.splice(i,1); }
+  if(h.passengers.length>=HV.seats)return;
+  var cand=[];
+  for(var k=0;k<units.length;k++){
+    var v=units[k]; if(v.isPlayer||v.state!=='alive'||v.inHumvee||v.team!==h.team||v.truckId)continue;
+    var d=Math.hypot(v.x-h.x,v.y-h.y);
+    var sq=(player&&v.squad===player.squad&&squadOrder==='follow'); // 따라와 상태의 내 분대원
+    var r=sq?HV.squadR:HV.passengerR; // 근처 90px 아군 NPC
+    if(d<=r) cand.push({u:v,d:d});
+  }
+  cand.sort(function(a,b){return a.d-b.d;});
+  for(var ci=0;ci<cand.length&&h.passengers.length<HV.seats;ci++) boardPassenger(h,cand[ci].u);
 }
 function humveeAutoFire(P,a){
   var h=humveeOf(P); if(!h)return false;
@@ -2604,6 +2803,12 @@ function update(dt){
   for(var t=0;t<2;t++)for(var i=0;i<RAD.aaHQGuns;i++)if(aaHQ[t][i]>0)aaHQ[t][i]=Math.max(0,aaHQ[t][i]-dt);
   for(var p=0;p<aaPt.length;p++)if(aaPt[p]>0)aaPt[p]=Math.max(0,aaPt[p]-dt);
   for(var hi=0;hi<humvees.length;hi++){ var hh=humvees[hi]; if(hh.overheatT>0)hh.overheatT=Math.max(0,hh.overheatT-dt); if(hh.state==='dead'&&hh.deadT>0)hh.deadT-=dt; if(hh.heat>0&&curTick()-(hh.lastFireTick||-999)>12)hh.heat=Math.max(0,hh.heat-dt*20); } // v14-B: 사격 멈추면 열 식음(20/s)
+  for(var nc=0;nc<2;nc++){ if(npcCd.fort[nc]>0){ var fv2=npcCd.fort[nc]-dt; npcCd.fort[nc]=fv2<=1e-6?0:fv2; } if(npcCd.tent[nc]>0){ var tv2=npcCd.tent[nc]-dt; npcCd.tent[nc]=tv2<=1e-6?0:tv2; } } // v14-B2: NPC 구축 쿨다운(부동소수 잔값 0 처리)
+  // v14-B2: 진지 근접 철거 — 적 NPC가 24px 안에 있으면 실시간 누적 정확히 2.0초 후 붕괴(1초 코루틴 지연 제거)
+  for(var fk=forts.length-1;fk>=0;fk--){ var ff=forts[fk]; var en=false;
+    for(var fm=0;fm<units.length;fm++){ var fv=units[fm]; if(fv.team===ff.team||fv.state!=='alive'||fv.isPlayer)continue; var fdx=fv.x-ff.x,fdy=fv.y-ff.y; if(fdx>FORT.demolishR||fdx<-FORT.demolishR||fdy>FORT.demolishR||fdy<-FORT.demolishR)continue; if(fdx*fdx+fdy*fdy<=FORT.demolishR*FORT.demolishR){en=true;break;} }
+    if(en){ ff.demolish=(ff.demolish||0)+dt; if(ff.demolish>=FORT.demolishT){ stats.demolitions++; collapseFort(ff); } } else ff.demolish=0;
+  }
   // 험비 사망 처리: deadT 종료 후 제거는 1초 코루틴 때 재출고로 대체 (여기선 유지)
   // strikes 정리
   for(var si=strikes.length-1;si>=0;si--){ var st=strikes[si]; if(curTick()>st.arriveTick+80)strikes.splice(si,1); }
@@ -2651,10 +2856,11 @@ function update(dt){
     }
   }
   // 무전병 아군 라벨/안테나 점멸은 렌더에서 처리
-  // 운전병: 험비 56px 자동 탑승 (운전병 병과만)
-  if(P.cls==='driver'&&P.state==='alive'&&!driving(P)){
-    for(var b=0;b<humvees.length;b++){ var hb=humvees[b]; if(hb.state==='dead'||hb.team!==P.team)continue; var hd=Math.hypot(P.x-hb.x,P.y-hb.y); if(P.noBoard===hb.id){ if(hd>70)P.noBoard=0; continue; } if(hd<56){ boardHumvee(P,hb); break; } }
+  // v14-B2: 운전병 포함 모든 탑승자 — 험비 56px 자동 탑승(noBoard 70px 보호) · 탑승 중이면 따라와 분대원(130px)·주변 아군 NPC(90px) 자동 동승(정원 5인)
+  if(P.state==='alive'&&!driving(P)){
+    for(var b=0;b<humvees.length;b++){ var hb=humvees[b]; if(hb.state==='dead'||hb.team!==P.team)continue; if(hb.state==='crew'&&hb.driverId&&hb.driverId!==P.id)continue; var hd=Math.hypot(P.x-hb.x,P.y-hb.y); if(P.noBoard===hb.id){ if(hd>70)P.noBoard=0; continue; } if(hd<HV.boardR){ boardHumvee(P,hb); break; } }
   }
+  if(driving(P)&&curTick()%4===0){ var hcur=humveeOf(P); if(hcur) passengerScan(P,hcur); }
   // 1초 코루틴
   if(curTick()%20===0)tick1s();
 }
@@ -2687,6 +2893,13 @@ function bindUI(){
     if(ra)ra.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); radioPick('arty'); });
     if(rc)rc.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); radioPick('cas'); });
     if(rx)rx.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); radioCancel(); });
+    // v14-B2: 험비 [수동/자동 주행] 토글 · [험비 하차] 즉시 하차 (탭 1회 · 터치/마우스 중복 방지)
+    function bindTap(btn,fn){ if(!btn)return; var last=0;
+      btn.addEventListener('touchstart',function(e){ if(e&&e.preventDefault)e.preventDefault(); last=Date.now(); fn(); },{passive:false});
+      btn.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); if(Date.now()-last<600)return; fn(); });
+    }
+    bindTap(el('hvMode'),function(){ autoToggle(player); });
+    bindTap(el('hvExit'),function(){ if(humveeOf(player)) disembarkHumvee(player); });
   }catch(e){}
 }
 
@@ -2724,6 +2937,7 @@ function reset(){
   aaHQ=[[0,0,0],[0,0,0]]; aaPt=POINTS.map(function(){return 0;});
   strikes=[];
   radio={mode:'idle',tx:0,ty:0,comm:null,cdArty:0,cdCas:0,commBlink:0,lastSheet:null};
+  npcCd={fort:[0,0],tent:[0,0]}; npcSpend={fort:[0,0],tent:[0,0]};
   for(var k in stats)stats[k]=0;
   showSheet(false);
   initOnce();
@@ -2733,6 +2947,7 @@ function reset(){
 }
 function onSpawn(P){
   if(!P)return;
+  if(P.inHumveeId){ try{ var hpv=humvees.find(function(x){return x.id===P.inHumveeId;}); if(hpv&&hpv.passengers){ var hi2=hpv.passengers.indexOf(P.id); if(hi2>=0)hpv.passengers.splice(hi2,1); } }catch(e){} }
   P.sandbagCarry=FORT.carryStart; P.tentSupply=0; P.exposeT=0;
   P.inHumvee=false; P.inHumveeId=0; P.noBoard=0;
   if(!P.isPlayer)return; // NPC 리스폰은 플레이어 설치·무전 UI를 건드리지 않는다
@@ -2743,7 +2958,7 @@ function onPlayerDeath(P){
   if(radio.comm){ radio.comm=null; stats.commCancels++; } // 교신 중 사망 0원
   if(build){ try{ cancelBuild('사망 — 설치 취소·100% 반환'); }catch(e){ build=null; } } // v14-B(Claude 리뷰): 사망 시 텐트 650원 환급·모래주머니 반환
   preview=null; build=null;
-  if(P&&P.inHumvee){ var h=humveeOf(P); if(h){ h.driverId=null; h.state='idle'; h.speed=0; } P.inHumvee=false; P.inHumveeId=0; if(radio.mode!=='idle')radio.mode='idle'; showSheet(false); }
+  if(P&&P.inHumvee){ var h=humveeOf(P); if(h){ h.driverId=null; h.state='idle'; h.speed=0; h.auto=false; h.autoState='manual'; try{ dismountPassengers(h,{}); }catch(e){} } P.inHumvee=false; P.inHumveeId=0; if(radio.mode!=='idle')radio.mode='idle'; showSheet(false); }
 }
 function onCratePicked(P){
   if(!P)return; P.sandbagCarry=Math.min(FORT.carryMax,(P.sandbagCarry||0)+1);
@@ -2755,7 +2970,7 @@ function tentState(){
   return tents.map(function(t){ return {id:t.id,team:t.team,x:+t.x.toFixed(1),y:+t.y.toFixed(1),hp:+t.hp.toFixed(1),maxHp:t.maxHp,used:t.used,supplied:Object.keys(t.supplied).length}; });
 }
 function humveeState(){
-  return humvees.map(function(h){ return {id:h.id,team:h.team,x:+h.x.toFixed(1),y:+h.y.toFixed(1),ang:+h.ang.toFixed(3),hp:+h.hp.toFixed(1),maxHp:h.maxHp,ammo:h.ammo,maxAmmo:h.maxAmmo,heat:h.heat,overheatT:+h.overheatT.toFixed(2),state:h.state,speed:+h.speed.toFixed(1),stopped:!!h.stopped,driverId:h.driverId}; });
+  return humvees.map(function(h){ return {id:h.id,team:h.team,x:+h.x.toFixed(1),y:+h.y.toFixed(1),ang:+h.ang.toFixed(3),hp:+h.hp.toFixed(1),maxHp:h.maxHp,ammo:h.ammo,maxAmmo:h.maxAmmo,heat:h.heat,overheatT:+h.overheatT.toFixed(2),state:h.state,speed:+h.speed.toFixed(1),stopped:!!h.stopped,driverId:h.driverId,auto:!!h.auto,autoState:h.autoState||'manual',autoTarget:h.autoTarget||null,autoEnemy:h.autoEnemy||0,passengers:(h.passengers||[]).slice(),crew:crewCount(h),cap:HV.cap}; });
 }
 function state(P){
   P=P||player;
@@ -2768,6 +2983,7 @@ function state(P){
     strikes:strikes.map(function(s){return {kind:s.kind,team:s.team,tx:+s.tx.toFixed(1),ty:+s.ty.toFixed(1),r:s.r,arriveTick:s.arriveTick};}),
     night:night(),expose:P?{t:+(P.exposeT||0).toFixed(2),active:(P.exposeT||0)>0,radius:NIGHT.exposeR}:null,
     driving:driving(P),humvee:humveeOf(P)?humveeOf(P).id:null,
+    npc:{fortCd:npcCd.fort.slice(),tentCd:npcCd.tent.slice(),spend:{fort:npcSpend.fort.slice(),tent:npcSpend.tent.slice()},fortCost:NB.fortCost,tentCost:TENT.cost,fortCdSet:NB.fortCd,tentCdSet:NB.tentCd,tentQuickCd:NB.tentQuickCd,tentWounded:NB.tentWounded,forts:[countTeamForts(0),countTeamForts(1)],tents:[countTeamTents(0),countTeamTents(1)]},
     stats:Object.assign({},stats)};
 }
 
@@ -2880,16 +3096,21 @@ function drawHumvee(ctx,h,SX,SY,Z,TILT){
   ctx.fillStyle='#2f3524'; ctx.beginPath(); ctx.arc(2,0,8,0,7); ctx.fill();
   ctx.fillStyle='#6a7050'; ctx.beginPath(); ctx.arc(2,0,5.5,0,7); ctx.fill();
   ctx.strokeStyle='#1d1d18'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(8,0); ctx.lineTo(32,0); ctx.stroke();
+  // v14-B2: 동승 NPC 좌석(최대 4명) 표시
+  { var pn=Math.min(HV.seats,passengerCount(h)); var seatX=[-12,-12,-22,-22], seatY=[-8,8,-8,8];
+    for(var si=0;si<pn;si++){ ctx.fillStyle='#c9b98a'; ctx.beginPath(); ctx.arc(seatX[si],seatY[si],3.3,0,7); ctx.fill(); ctx.fillStyle='#5b6b3c'; ctx.beginPath(); ctx.arc(seatX[si],seatY[si]-0.6,2.3,Math.PI,0); ctx.fill(); ctx.strokeStyle='#2c3320'; ctx.lineWidth=0.6; ctx.stroke(); } }
   // 창문·전조등
   ctx.fillStyle='#8fa6ae'; ctx.fillRect(14,-11,4,22);
   ctx.fillStyle='#ffe9a0'; ctx.beginPath(); ctx.arc(29,-9,2.1,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(29,9,2.1,0,7); ctx.fill();
   ctx.restore();
-  // 라벨·HP·탄약 바
-  ctx.fillStyle=h.hitFlash>0?'rgba(120,30,20,.8)':'rgba(0,0,0,.62)'; ctx.fillRect(sx-38,sy-36,76,14);
-  ctx.fillStyle='#ffd84a'; ctx.font='bold 10px sans-serif'; ctx.textAlign='center';
-  ctx.fillText('험비 '+Math.round(h.hp)+'/'+h.maxHp+' · MG '+h.ammo+'/'+h.maxAmmo+(h.overheatT>0?' 과열':''),sx,sy-25);
-  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(sx-34,sy-21,68,4); ctx.fillStyle=frac<=0.3?'#e04a3a':frac<=0.5?'#e0a030':'#8fb35a'; ctx.fillRect(sx-34,sy-21,68*frac,4);
-  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(sx-34,sy-16,68,3); ctx.fillStyle=h.overheatT>0?'#e04a3a':(h.ammo<=h.maxAmmo*0.3?'#ff7a5a':'#6ab0e0'); ctx.fillRect(sx-34,sy-16,68*(h.ammo/h.maxAmmo),3);
+  // 라벨·HP·탄약 바 (v14-B2: 탑승 인원 n/5 · 자동/수동 표시)
+  var occL=crewCount(h), mdL=h.auto?'자동':'수동';
+  ctx.fillStyle=h.hitFlash>0?'rgba(120,30,20,.8)':'rgba(0,0,0,.64)'; ctx.fillRect(sx-70,sy-40,140,15);
+  ctx.fillStyle=h.auto?'#9ff5c8':'#ffd84a'; ctx.font='bold 10px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('험비 '+occL+'/'+HV.cap+' · '+Math.round(h.hp)+'/'+h.maxHp+' · '+mdL,sx,sy-29);
+  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(sx-66,sy-22,132,4); ctx.fillStyle=frac<=0.3?'#e04a3a':frac<=0.5?'#e0a030':'#8fb35a'; ctx.fillRect(sx-66,sy-22,132*frac,4);
+  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(sx-66,sy-17,132,3); ctx.fillStyle=h.overheatT>0?'#e04a3a':(h.ammo<=h.maxAmmo*0.3?'#ff7a5a':'#6ab0e0'); ctx.fillRect(sx-66,sy-17,132*(h.ammo/h.maxAmmo),3);
+  ctx.fillStyle='#ffe9a8'; ctx.font='bold 8px sans-serif'; ctx.fillText(h.overheatT>0?('과열 '+h.overheatT.toFixed(1)+'s'):('MG '+h.ammo+'/'+h.maxAmmo+(h.heat>0?' · 열 '+h.heat+'/'+HV.overheatShots:'')),sx,sy-10);
   if(frac<=0.3){ ctx.fillStyle='rgba(60,60,60,.45)'; ctx.beginPath(); ctx.arc(sx+4,sy-30,10,0,7); ctx.fill(); }
 }
 function updateHudDom(P){
@@ -2904,9 +3125,16 @@ function updateHudDom(P){
   if(tb){ var lt='텐트 '+TENT.cost; if(preview&&preview.kind==='tent')lt=preview.ok?'텐트 확정':'텐트 ✕'; else if(build&&build.kind==='tent')lt='텐트 '+Math.round(build.t/build.total*100)+'%';
     if(tb.textContent!==lt)tb.textContent=lt; tb.classList.toggle('on',!!(preview&&preview.kind==='tent')); }
   var cb=el('fortCancel'); if(cb){ var cs=(preview||build)?'block':'none'; if(cb.style.display!==cs)cb.style.display=cs; }
+  // v14-B2: 험비 탑승 중 전용 조작 표시 — [수동/자동 주행] 토글 + [험비 하차] 즉시 하차(정원 표시). 탑승 중에는 #ctl3·#stance 숨김(390px 겹침 0)
+  var drv=driving(P); var hcv=drv?humveeOf(P):null;
+  var hc=el('hvCtl'); if(hc){ var hd=drv?'flex':'none'; if(hc.style.display!==hd)hc.style.display=hd; }
+  if(hcv){ var hm=el('hvMode'); if(hm){ var ml=hcv.auto?'자동 주행':'수동'; if(hm.textContent!==ml)hm.textContent=ml; hm.classList.toggle('on',!!hcv.auto); }
+    var hx=el('hvExit'); if(hx){ var xl='험비 하차 '+crewCount(hcv)+'/'+HV.cap; if(hx.textContent!==xl)hx.textContent=xl; } }
+  var stEl=el('stance'); if(stEl){ var sd=drv?'none':'flex'; if(stEl.style.display!==sd)stEl.style.display=sd; }
+  var c3El=el('ctl3'); if(c3El){ var cd=drv?'none':'grid'; if(c3El.style.display!==cd)c3El.style.display=cd; }
   // 엔빌리지 힌트
   var eh=el('envHints');
-  if(eh){ var hints=''; if(!night()&&false)hints=''; if(night())hints='밤 · 단발 권장'; var hv=humveeOf(P); if(hv)hints='험비 '+Math.round(hv.hp)+'/'+hv.maxHp+' · MG '+hv.ammo+'/'+hv.maxAmmo+(hv.overheatT>0?' 과열 '+hv.overheatT.toFixed(1)+'s':(hv.heat>=20?' 열 '+hv.heat+'/30':'')); if(radio.comm)hints='무전 교신 '+radio.comm.t.toFixed(1)+'s'; if(eh.textContent!==hints)eh.textContent=hints; }
+  if(eh){ var hints=''; if(!night()&&false)hints=''; if(night())hints='밤 · 단발 권장'; var hv=humveeOf(P); if(hv)hints='험비 '+crewCount(hv)+'/'+HV.cap+' · '+Math.round(hv.hp)+'/'+hv.maxHp+' · MG '+hv.ammo+'/'+hv.maxAmmo+' · '+(hv.auto?'자동 ('+(hv.autoState==='enemy'?'적 발견 정지':hv.autoState==='arrived'?'도착':hv.autoState==='blocked'?'우회 대기':'주행')+')':'수동')+(hv.overheatT>0?' · 과열 '+hv.overheatT.toFixed(1)+'s':''); if(radio.comm)hints='무전 교신 '+radio.comm.t.toFixed(1)+'s'; if(eh.textContent!==hints)eh.textContent=hints; }
 }
 
 window.V14B={
@@ -2919,8 +3147,10 @@ window.V14B={
   confirmPreview:confirmPreview,cancelBuild:cancelBuild,cancelInstall:cancelInstall,
   validate:validate,setCarry:function(n){if(player)player.sandbagCarry=n;return player.sandbagCarry;},
   drive:drive,driving:driving,humveeOf:humveeOf,boardHumvee:boardHumvee,disembarkHumvee:disembarkHumvee,
+  boardPassenger:boardPassenger,dismountPassengers:dismountPassengers,passengerScan:passengerScan,autoToggle:autoToggle,autoTarget:autoTarget,
   humveeAutoFire:humveeAutoFire,fireHumveeShot:fireHumveeShot,bulletHitVehicle:bulletHitVehicle,zoneOf:zoneOf,
   humveesList:function(){return humvees;},hurtDriverMul:hurtDriverMul,
+  npcBuildTick:npcBuildTick,npcTryBuildFort:npcTryBuildFort,npcTryBuildTent:npcTryBuildTent,findFortSite:findFortSite,findTentSite:findTentSite,
   radioButton:radioButton,radioMapTapAt:radioMapTapAt,radioPick:radioPick,radioCancel:radioCancel,
   busy:function(){return !!(build||radio.comm);},cancelForFire:function(){return cancelInstall('사격 — 설치 취소·100% 반환');},
   radioState:function(){return radio;},etaArty:etaArty,etaCas:etaCas,aaBatteries:aaBatteries,launchArty:launchArty,launchCAS:launchCAS,
@@ -4149,6 +4379,7 @@ function update(dt){
     if(u.moveT<=0&&u.state==='alive'){ u.vx*=0.7; u.vy*=0.7; }
     if(u.state==='dead'){ if(u.isPlayer&&u.respawnPending) continue; u.deadT-=udt; if(u.deadT<=0)respawn(u); continue; } // v14-C: 플레이어는 리스폰 메뉴 선택 대기
     if(u.state==='truck'||u.state==='paradrop')continue;
+    if(u.inHumvee)continue; // v14-B2: 험비 동승 NPC는 AI·이동 정지(위치는 drive()가 동기화)
     if(CLS[u.cls].mortar){ if(u.moveT>0&&(u.deployed||u.setupT>0)){ u.deployed=false; u.setupT=0; if(u.isPlayer){ modeBtn.textContent='포 설치'; say('이동해서 포를 해체했습니다'); } }
       else if(u.setupT>0&&!u.deployed){ u.setupT+=udt; if(u.setupT>=4){ u.deployed=true; u.setupT=0; if(u.isPlayer){ modeBtn.textContent='포 해체'; say('포신 체결 완료! 이제 박격포 사격 가능'); } } } }
     if(u.healing>0)u.healing-=udt; if(u.hitT>0)u.hitT-=udt; if(u.aura>0)u.aura-=udt; if(u.callT>0)u.callT-=udt;
@@ -4723,6 +4954,7 @@ function draw(){
   for(const u of units){
     if(u.state==='dead'&&!(u.dieT>0))continue;
     if(u.state==='truck')continue;
+    if(u.inHumvee)continue; // v14-B2: 험비 동승 NPC는 차량 안에 그려지므로 개별 병사 렌더 생략
     if(u.team!==player.team&&!(u.state==='dead'?isVis(player.team,u.x,u.y):seenEnemy(u)))continue;
     if(u.state==='paradrop'&&u.isPlayer)continue; // 따로 그림
     if(u.x<vx0||u.x>vx1||u.y<vy0||u.y>vy1)continue;
@@ -4811,7 +5043,7 @@ function drawMini(){
   const sx=mini.width/W, sy=mini.height/H;
   const fi=frontInfo();mctx.fillStyle='rgba(255,170,40,0.18)';mctx.fillRect(0,fi.y0*sy,mini.width,(fi.y1-fi.y0)*sy);mctx.strokeStyle='rgba(255,190,60,0.9)';mctx.lineWidth=1;mctx.strokeRect(0.5,fi.y0*sy+0.5,mini.width-1,(fi.y1-fi.y0)*sy-1);
   for(const p of POINTS){mctx.fillStyle=p.own===-1?'#ddd':TEAM[p.own].col;mctx.fillRect(p.x*sx-2,p.y*sy-2,4,4);}
-  for(const u of units){if(u.state==='dead'||u.state==='truck')continue;if(u.team!==player.team&&!seenEnemy(u))continue;mctx.fillStyle=u.isPlayer?'#ffd84a':TEAM[u.team].col;mctx.fillRect(u.x*sx-0.75,u.y*sy-0.75,u.isPlayer?3:1.6,u.isPlayer?3:1.6);}
+  for(const u of units){if(u.state==='dead'||u.state==='truck'||u.inHumvee)continue;if(u.team!==player.team&&!seenEnemy(u))continue;mctx.fillStyle=u.isPlayer?'#ffd84a':TEAM[u.team].col;mctx.fillRect(u.x*sx-0.75,u.y*sy-0.75,u.isPlayer?3:1.6,u.isPlayer?3:1.6);}
   for(const tr of trucks){ if(tr.state==='dead'||tr.state==='done')continue; if(tr.team!==player.team&&!isVis(player.team,tr.x,tr.y))continue; mctx.fillStyle='#9fd06a'; mctx.fillRect(tr.x*sx-2,tr.y*sy-2,4,4); }
   if(pin){ mctx.strokeStyle='rgba(255,216,74,.8)'; mctx.lineWidth=1; mctx.beginPath(); mctx.arc(pin.x*sx,pin.y*sy,pin.radius*sx,0,7); mctx.stroke(); mctx.fillStyle='#ffd84a'; mctx.beginPath(); mctx.moveTo(pin.x*sx,pin.y*sy-5); mctx.lineTo(pin.x*sx+4,pin.y*sy+4); mctx.lineTo(pin.x*sx-4,pin.y*sy+4); mctx.closePath(); mctx.fill(); }
   if(typeof V14B!=='undefined'){ try{ V14B.drawAAMini(mctx,sx,sy); }catch(e){} } // v14-B 대공포 상태점(초록/주황)
@@ -5023,7 +5255,7 @@ function aimCamInfo(){ return {on:AIMCAM.on,mode:AIMCAM.mode,team:AIMCAM.team,a:
     screen:{sx:player&&AIMCAM.on?+(SX(AIMCAM.tx)/VW*100).toFixed(1):null,sy:player&&AIMCAM.on?+(SY(AIMCAM.ty)/VH*100).toFixed(1):null},dark:{x:darkAnchorX,y:darkAnchorY}}; }
 function summary(){
   return {tick:tick,W:W,H:H,running:running,
-    player:player?{id:player.id,team:player.team,cls:player.cls,state:player.state,hp:player.hp,max:player.max,x:player.x,y:player.y,mag:player.mag,ammo:player.ammo,shells:player.shells,kits:player.kits,reloadT:player.reloadT,reloadT0:player.reloadT0,cd:player.cd,stance:player.stance,auto:player.auto,deployed:player.deployed,setupT:player.setupT,gren:player.gren,money:player.money,squad:player.squad,ang:player.ang,moveT:player.moveT,xp:player.xp||0,level:V12.levelOf(player.xp||0),weapon:UW(player).key,truckId:player.truckId,stunT:player.stunT,suppressT:player.suppressT,shotBuf:player.shotBuf?{a:player.shotBuf.a,t:player.shotBuf.t}:null,sta:player.sta,sprinting:!!player.sprinting,exhaustT:player.exhaustT||0,exhaustCount:player.exhaustCount||0,regening:!!player.regening,respawnPending:!!player.respawnPending,vx:player.vx,vy:player.vy}:null,
+    player:player?{id:player.id,team:player.team,cls:player.cls,state:player.state,hp:player.hp,max:player.max,inHumvee:!!player.inHumvee,inHumveeId:player.inHumveeId||0,noBoard:player.noBoard||0,x:player.x,y:player.y,mag:player.mag,ammo:player.ammo,shells:player.shells,kits:player.kits,reloadT:player.reloadT,reloadT0:player.reloadT0,cd:player.cd,stance:player.stance,auto:player.auto,deployed:player.deployed,setupT:player.setupT,gren:player.gren,money:player.money,squad:player.squad,ang:player.ang,moveT:player.moveT,xp:player.xp||0,level:V12.levelOf(player.xp||0),weapon:UW(player).key,truckId:player.truckId,stunT:player.stunT,suppressT:player.suppressT,shotBuf:player.shotBuf?{a:player.shotBuf.a,t:player.shotBuf.t}:null,sta:player.sta,sprinting:!!player.sprinting,exhaustT:player.exhaustT||0,exhaustCount:player.exhaustCount||0,regening:!!player.regening,respawnPending:!!player.respawnPending,vx:player.vx,vy:player.vy}:null,
     units:units.length,alive:units.filter(u=>u.state==='alive').length,fund:[HQS[0].fund,HQS[1].fund],front:frontInfo(),
     truck:(trucks[0]?{state:trucks[0].state,x:trucks[0].x,y:trucks[0].y,dx:trucks[0].dx,dy:trucks[0].dy,boarded:trucks[0].boarded,need:trucks[0].need,boardT:trucks[0].boardT,travel:trucks[0].travel,total:trucks[0].total,dest:trucks[0].dest}:null),
     trucks:trucks.filter(t=>t.state!=='dead'&&t.state!=='done').map(t=>({id:t.id,team:t.team,sec:t.sec,state:t.state,x:Math.round(t.x),y:Math.round(t.y),dx:Math.round(t.dx),dy:Math.round(t.dy),speed:t.speed,hp:t.hp,maxHp:t.maxHp,boarded:truckPassengerCount(t),need:t.need,travel:Math.round(t.travel),total:Math.round(t.total),dest:t.dest,squad:t.squad,standbyIdx:t.standbyIdx,homeIdx:t.homeIdx,stopAt:t.stopAt?{x:Math.round(t.stopAt.x),y:Math.round(t.stopAt.y)}:null,stopT:+(t.stopT||0).toFixed(2),stopDone:!!t.stopDone,returning:!!t.returning})),
