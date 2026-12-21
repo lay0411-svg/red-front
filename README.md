@@ -1,29 +1,39 @@
-# 붉은 전선 v14-A — CC0 실제 녹음 사운드 전면 개편 · 밤낮·날씨
+# 붉은 전선 v14-A2 — 사운드 복구·전투 피격음 · 장거리 조준 카메라 · 전력질주/스태미나 · 사망 리스폰 메뉴
 
-2차대전 유럽을 배경으로 한 탑뷰 2D 손그림 상시 거점 점령 전쟁 슈팅 게임의 v14-A입니다.
-v13h(`work/redfront-v13/`)를 베이스로 회의실 방 `7b341c5d1f1b` v14 최종안의 **v14-A**(① 사운드 전면 개편, ② 밤낮·날씨·60fps)를 구현했습니다.
+2차대전 유럽을 배경으로 한 탑뷰 2D 손그림 상시 거점 점령 전쟁 슈팅 게임의 v14-A2입니다.
+v14-A(`work/redfront-v14a/`, 커밋 `8971c2e`)를 베이스로 회의실 방 `c3f0918a3531`(v14-A2)·방 `383cc6943c51` #67(속도·스태미나)·방 `7b341c5d1f1b` #123(v14-C 리스폰) 확정안을 통합했습니다.
 
-- 라이브: https://lay0411-svg.github.io/red-front/?v=14 (성능: `?debug=perf&v=14`)
-- 구성: `work/redfront-v14a/` 모듈(`v14a_audio_data.js`[CC0 샘플 base64], `v14a_env_system.js`[Claude `window.V14ENV`], `v14a_audio.js`[`window.V14AUDIO`], `v13_audio_fx.js`, `v12_systems.js`, `part0~5`, `build.py`) → `index.html` 빌드(441KB) + 기존 에셋 48장 유지(`rf_*.png` 40, `house0~2.png`, `tree0~3.png`, `grass.jpg`). 390×844 세로 기준.
-- 분업: 환경 모듈 `v14a_env_system.js`(`window.V14ENV`, selfTest 21/21) **Claude(claude.ai)** 작성 → **박비서**가 CC0 오디오 뱅크 제작·전체 통합·검증·배포. **Hark(app.hark.com)** 에 독립 검증 의뢰.
+- 라이브: https://lay0411-svg.github.io/red-front/?v=14a2 (성능: `?debug=perf&v=14a2`)
+- 구성: `work/redfront-v14a2/` 모듈(`v14a_audio_data.js`[CC0 31종 base64 168,700자 ≈ 164.7KB], `v14a_env_system.js`[`window.V14ENV`], `v14a_audio.js`[`window.V14AUDIO`], `v13_audio_fx.js`, `v12_systems.js`, `v14a2_speed_stamina_respawn.js`[`window.V14A2`], `part0~5`, `build.py`) → `index.html` 빌드(492KB) + 기존 에셋 48장 유지. 390×844 세로 기준.
 
-## v14-A 구현
-1. **CC0 1.0 실제 녹음 오디오 뱅크 29종** (22050Hz 모노 MP3, base64 내장 159,680자 ≈ 155.9KB):
-   - 차량: 디젤 아이들·가속 루프 2종, 타이어·브레이크·문 / 총기: 소총·AR 2변주, MG(실제 AK 4연발) 2변주, SMG 2변주, 저격 2변주 / 피격: 육체 둔탁 2, 철판 도탄 3(피치 1.5→0.62 하강), 모래·흙 3 / 폭발: 근거리 2 + 먼 폭발 1 / 비명·비·바람·천둥 2
-   - 출처: OpenGameArt CC0 페이지만 사용(100 CC0 SFX 1·2, the free firearm sound library/AK47, gunshots(Black Powder), 100 CC0 SFX×2(thunder/stones), pings and scrapes, explosion-0, Muffled Distant Explosion, amb rain loop 1, rain long thunder, wind woosh loop, car sound effects pack, generator loop, 37 hits/punches, grunts of male death and pain). 상세 `work/redfront-v14a/audio_out/CREDITS.md`.
-2. **재생 규칙**: `AudioBuffer` 1회 디코드(29/29, ~130ms) + 합성 레이어(V13FX 비명·먼 포성·노이즈 발소리) 하이브리드 · 보이스 풀 8 · 전역 동시 6 · 프레임당 1소스 · 900px 컷 · 감쇠 `(1-d/900)^1.2` · 피격 피치 ±8% · 같은 위치 0.2초 중복 방지 · 차량 루프는 탑승 중 또는 300px 내(정지=아이들, 이동=가속 루프, 속도 비례 피치 +15%, 220px/s=1.15) · AudioContext 1개 · 첫 제스처 resume · 음소거 토글 유지.
-3. **하루 480초**: 낮 55%(264초)·황혼 15%(72초)·밤 30%(144초). 밤 시야 ×0.55, NPC 시야 −45%(추가), NPC 명중 −15%(확산 ×1/0.85), 어둠 오버레이 α 0.45(오프스크린 1장 캐시·리사이즈만 재생성).
-4. **조명탄**: 300원·12초·반경 260px·쿨 20초 (`조명탄` 버튼/F, 전방 90px 지점). 총구 화염 0.05초, 차량 헤드라이트 220px 원뿔, 번개 섬광 0.12초 → 2~4초 뒤 천둥(비 60~120초 중 3~8초 간격).
-5. **날씨 60~120초 전환**: 맑음 55%·비 20%·눈 10%·바람 15%. 비(노면 마찰 ×0.9·시야 ×0.9·빗소리), 눈(이동 ×0.9·엄폐 시 시야 ×0.85), 바람(20~80px/s·낙하산 ±60px·포탄 ±18px·연기 흐름). 입자 풀 90·30Hz 갱신·화면 밖 스킵, 야간 시야 격자 40px 33×33 0.5초 분할 갱신, LOD 2600px 밖 스킵.
-6. **HUD**: 상단 우측 시간·날씨 아이콘(`20:00 밤` `☂ 비 58s`), ⚙ 설정에 `[날씨 ON/OFF]`(끄면 맑음 고정·조명탄 거부), `조명탄 300` 버튼(쿨다운 표시).
-7. **v13 기능 유지**: look-ahead 카메라, 상시 대기 트럭 2대·왕복 셔틀·경유 정차 2.5초·25초 보급, '따라와' 절대 추종, 조심 이동, V13FX 합성 비명·먼 포성, 위협 마커·히트마커·제압 비네트·상태점·핑, 200명 20Hz sim 60fps.
+## v14-A2 구현
+1. **사운드 버그 복구·전투 사운드 개편**
+   - `V.lg` → `V.loops` 참조 버그 수정(차량·비·바람 루프 GainNode 실값이 0.000에 고정되던 문제) — 실측 `loopGain.vehAccel 0.55`, `rain 0.42`.
+   - `veh_idle` 발전기 → 디젤 엔진 루프(`car_engine_loop_2_0`, 43/85/212/339/466Hz 배음) + 루프 체인 피킹 EQ **250Hz +6dB**.
+   - 전투게임식 합성 레이어: `hit_body`(2~6kHz 크랙 스냅 2ms/20ms −3dB + 95→65Hz 펀치 −8dB + 400~1.2kHz 테일 −14dB + CC0 육체 베이스, 0.12s), `hit_self`(60~100Hz 펀치 + 3kHz 이명 링 0.25s −12dB + 장비 쇳소리, 쿨 0.25s·상한 0.5), `whiz`(1.5kHz 하이패스 크랙 + 2.5k→700Hz 스윕, 0.18s, 탄경로 24~36px 스침 시, 쿨 1s).
+   - 사망 단말마 CC0 샘플(`scream_1/2/3`) **전용 예약 슬롯** `playScream()` — 프레임당 1소스·동시 6 제한과 별개(풀 8 중 1 예약), 760px 컷, 200px 내 0.34~0.42, 0.28s 간격(초당 3~4회), 동시 2, 3명 이상 같은 틱이면 집단 비명 1회, 플레이어 사망 0.45 + 저역 펀치.
+2. **스나이퍼·포병 장거리 조준 카메라**
+   - 스나이퍼: 목표점 = 플레이어 + 방향×**460px**, 패닝 **0.5s**(≈920px/s), 복귀 0.35s. 포병(설치): `d=150+k×800` 최대 **950px**, 패닝 **0.7s**(≈1357px/s), 복귀 0.40s. 목표점은 화면 55% 중앙.
+   - 조준 부채꼴 시야 reveal(반폭 40+0.10×d px + 착탄점 반경 60px, vis+exp): 스나이퍼 460px, 포병은 **아군이 사격선 전방에 있을 때만 최대 d, 없으면 200px**.
+   - 야간 어둠 앵커를 조준 목표점으로 전환, 패닝 중 피격 시 붉은 테두리 0.3s 깜빡임 + 가장자리 큰 화살표 + 화면 중앙 원형 방향 아이콘, **HP 30% 이하 시 자동 조준 취소·0.25s 복귀**.
+3. **보병 이동 속도 하향 & 전력질주(스태미나)**
+   - `CLS[].spd`(px/s, NPC 동일): 구급병 48 · 기관단총병 48 · 돌격병 47 · 돌격소총병 46 · 소총병 45 · 기관총수 44 · 스나이퍼 43 · 포병 42 (7개 고유값 평균 45.0). 기존 배율(레벨 +1.5%/Lv·자세·숲 ×0.7·도로 ×1.15·MG −30%·제압 ×0.8·눈 ×0.9) 유지.
+   - **조이스틱 밀기 질주**: 반경 46px 중 **40px 이상** 즉시 질주(×1.45, 소음 +40px, 사격 페널티 없음), **32px 미만**·손 뗌·자세 전환·박격포 설치·기절·탑승 시 해제(32↔40 히스테리시스). 서서(자세 0)에서만. 노브·링 주황색 + 외곽 질주 구간 표시.
+   - **스태미나**: 최대 100, 소모 14/s(약 7.1초), 재질주 최소 15. **탈진 3초**: 이동 ×0.70·질주 잠금·사격 확산/조준점 ×1.15 → 끝나면 25에서 회복 재개. 자연 회복: 서서 정지 12/s·서서 이동 10/s·무릎 14/s·엎드려 20/s(야전 텐트 훅 `V14A2.stamina.setTentRegenHook` ×2.0).
+   - **HUD**: 체력 텍스트 아래 얇은 스태미나 바(정상 노랑·회복 주황·탈진 빨강 깜빡임). **분대원 추종**: `FOLLOW.speed` 70px/s, 원거리 가속 유지, 플레이어 스태미나 상태 공유(같이 질주 ×1.45·같이 탈진 ×0.70).
+4. **사망 리스폰 선택 메뉴 (v14-C)**
+   - 사망 즉시 오버레이(기존 6초 대기 제거). 병과·무기 7종 재선택, 출격 거점(본진 + 아군 점령 거점) 선택.
+   - 하단 64px `[이전 설정 그대로 출격]` 버튼에 **2초 카운트다운** 자동 출격 — 다른 버튼·병과·거점 탭 시 카운트다운 일시정지 후 `[선택한 설정으로 출격]`.
+   - 유지: 누적 XP 40%·내 돈·구매 장비 드랍. NPC는 기존 12초 자동 리스폰 유지.
+5. **v14-A·v13 유지**: CC0 실제 녹음 뱅크 31종, 하루 480초 낮·황혼·밤, 조명탄, 날씨, 헤드라이트, 트럭·왕복 셔틀·look-ahead·따라와·조심 이동·V13FX·200명 20Hz sim.
 
 ## 조작
-- 왼쪽 캔버스 드래그: 이동(조이스틱) · **사격 버튼: 누른 채 끌어 조준 → 떼면 발사**
-- 수류탄 드래그 · `재장전`(R) · `분대 트럭`/`중도 하차`/`탑승` · `낙하산 공수` · `무전 보급`(T) · `의무병 호출` · `폭격 요청` · `단발/연발`(V) · 자세(C) · 음소거(M) · `조명탄`(F)
+- 왼쪽 캔버스 드래그: 이동(40px 이상 밀면 전력질주) · **사격 버튼: 누른 채 끌어 조준 → 떼면 발사** (스나이퍼·포병은 사거리까지 카메라 패닝)
+- 수류탄 드래그 · `재장전`(R) · `분대 트럭` · `낙하산 공수` · `무전 보급`(T) · `의무병 호출` · `폭격 요청` · `단발/연발`(V) · 자세(C) · 음소거(M) · `조명탄`(F)
 - **⚙ 설정**: 카메라 앞당김 ON/OFF · 사운드 음소거 ON/OFF · 날씨 ON/OFF
-- 미니맵 탭 → 전체 전장 지도 → 진격 핀
+- 사망 시: 병과·출격 거점 선택 → `[이전 설정 그대로 출격]`(2초 카운트다운) 또는 `[선택한 설정으로 출격]`
 
 ## 옵션 · 검수 훅
-- `?v=14`, `?debug=perf&v=14`, `?seed=N`, `?manual=1`
-- `window.__RF`: 기존 v13 훅 + `envInfo/envSetPhase/envSetTime/envSetWeather/envSetWeatherOn/envUseFlare/envFlareAt/envForceLightning/envOffsets/audioBankInfo/audioPlay/audioThunder/audioBankReset/audioFrame`, `state()`(env·audioBank 포함)
+- `?v=14a2`, `?debug=perf&v=14a2`, `?seed=N`, `?manual=1`
+- `window.__RF`: 기존 v14-A 훅 + `aimCamInfo/aimState/camLook/staminaInfo/staminaTick/setTentRegenMul/setKey/setJoy/joyInfo/respawnInfo/respawnPick/respawnSpawn/respawnGo/playerRespawn/audioSelfHit/audioWhiz/audioScreamAt`, `state()`(stamina·aimCam·respawn 포함)
+- `window.V14A2`: `CFG`, `stamina.{tick,speedMul,spreadMul,regenRate,info,setTentRegenHook}`, `respawn.{open,close,update,state,pickClass,pickSpawn,deployNow}`
