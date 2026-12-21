@@ -1,28 +1,29 @@
-# 붉은 전선 v13 — 시가전 100대 100 · look-ahead 카메라·상시 대기 트럭·'따라와' 절대 추종·전장 분위기
+# 붉은 전선 v14-A — CC0 실제 녹음 사운드 전면 개편 · 밤낮·날씨
 
-2차대전 유럽을 배경으로 한 탑뷰 2D 손그림 상시 거점 점령 전쟁 슈팅 게임의 v13입니다.
-v12(`work/redfront-v12/`)를 베이스로 회의실 방 `f0f92eb77f6f`의 v13 최종 합의안(1차 3대 개편 + 2차 전장 분위기·편의 4선)을 구현했습니다.
+2차대전 유럽을 배경으로 한 탑뷰 2D 손그림 상시 거점 점령 전쟁 슈팅 게임의 v14-A입니다.
+v13h(`work/redfront-v13/`)를 베이스로 회의실 방 `7b341c5d1f1b` v14 최종안의 **v14-A**(① 사운드 전면 개편, ② 밤낮·날씨·60fps)를 구현했습니다.
 
-- 라이브: https://lay0411-svg.github.io/red-front/?v=13 (성능: `?debug=perf&v=13`)
-- 구성: `work/redfront-v13/` 모듈(`v13_audio_fx.js`, `v12_systems.js`, `part0~5`, `build.py`) → `index.html` 빌드(235,823B) + 기존 에셋 48장 유지(`rf_*.png` 40, `house0~2.png`, `tree0~3.png`, `grass.jpg`). 390×844 세로 기준.
-- 분업: 사망 비명·먼 포성 Web Audio 합성 + HUD 연출 헬퍼 모듈(`v13_audio_fx.claude.js` = `window.V13FX`) **Claude(claude.ai)** 작성 → **박비서**가 v13 전체 통합·검증·배포. **Hark(app.hark.com)** 에 v13 소스+사양을 넘겨 독립 검증 의뢰 → Hark가 치명 버그(NPC 트럭 탑승 미등록으로 빈 차 출발·탑승자 소실) 등 14건을 찾아 v13h로 보완(검수 35/35) → 박비서가 v13h 수정을 반영·재검증·배포.
+- 라이브: https://lay0411-svg.github.io/red-front/?v=14 (성능: `?debug=perf&v=14`)
+- 구성: `work/redfront-v14a/` 모듈(`v14a_audio_data.js`[CC0 샘플 base64], `v14a_env_system.js`[Claude `window.V14ENV`], `v14a_audio.js`[`window.V14AUDIO`], `v13_audio_fx.js`, `v12_systems.js`, `part0~5`, `build.py`) → `index.html` 빌드(441KB) + 기존 에셋 48장 유지(`rf_*.png` 40, `house0~2.png`, `tree0~3.png`, `grass.jpg`). 390×844 세로 기준.
+- 분업: 환경 모듈 `v14a_env_system.js`(`window.V14ENV`, selfTest 21/21) **Claude(claude.ai)** 작성 → **박비서**가 CC0 오디오 뱅크 제작·전체 통합·검증·배포. **Hark(app.hark.com)** 에 독립 검증 의뢰.
+
+## v14-A 구현
+1. **CC0 1.0 실제 녹음 오디오 뱅크 29종** (22050Hz 모노 MP3, base64 내장 159,680자 ≈ 155.9KB):
+   - 차량: 디젤 아이들·가속 루프 2종, 타이어·브레이크·문 / 총기: 소총·AR 2변주, MG(실제 AK 4연발) 2변주, SMG 2변주, 저격 2변주 / 피격: 육체 둔탁 2, 철판 도탄 3(피치 1.5→0.62 하강), 모래·흙 3 / 폭발: 근거리 2 + 먼 폭발 1 / 비명·비·바람·천둥 2
+   - 출처: OpenGameArt CC0 페이지만 사용(100 CC0 SFX 1·2, the free firearm sound library/AK47, gunshots(Black Powder), 100 CC0 SFX×2(thunder/stones), pings and scrapes, explosion-0, Muffled Distant Explosion, amb rain loop 1, rain long thunder, wind woosh loop, car sound effects pack, generator loop, 37 hits/punches, grunts of male death and pain). 상세 `work/redfront-v14a/audio_out/CREDITS.md`.
+2. **재생 규칙**: `AudioBuffer` 1회 디코드(29/29, ~130ms) + 합성 레이어(V13FX 비명·먼 포성·노이즈 발소리) 하이브리드 · 보이스 풀 8 · 전역 동시 6 · 프레임당 1소스 · 900px 컷 · 감쇠 `(1-d/900)^1.2` · 피격 피치 ±8% · 같은 위치 0.2초 중복 방지 · 차량 루프는 탑승 중 또는 300px 내(정지=아이들, 이동=가속 루프, 속도 비례 피치 +15%, 220px/s=1.15) · AudioContext 1개 · 첫 제스처 resume · 음소거 토글 유지.
+3. **하루 480초**: 낮 55%(264초)·황혼 15%(72초)·밤 30%(144초). 밤 시야 ×0.55, NPC 시야 −45%(추가), NPC 명중 −15%(확산 ×1/0.85), 어둠 오버레이 α 0.45(오프스크린 1장 캐시·리사이즈만 재생성).
+4. **조명탄**: 300원·12초·반경 260px·쿨 20초 (`조명탄` 버튼/F, 전방 90px 지점). 총구 화염 0.05초, 차량 헤드라이트 220px 원뿔, 번개 섬광 0.12초 → 2~4초 뒤 천둥(비 60~120초 중 3~8초 간격).
+5. **날씨 60~120초 전환**: 맑음 55%·비 20%·눈 10%·바람 15%. 비(노면 마찰 ×0.9·시야 ×0.9·빗소리), 눈(이동 ×0.9·엄폐 시 시야 ×0.85), 바람(20~80px/s·낙하산 ±60px·포탄 ±18px·연기 흐름). 입자 풀 90·30Hz 갱신·화면 밖 스킵, 야간 시야 격자 40px 33×33 0.5초 분할 갱신, LOD 2600px 밖 스킵.
+6. **HUD**: 상단 우측 시간·날씨 아이콘(`20:00 밤` `☂ 비 58s`), ⚙ 설정에 `[날씨 ON/OFF]`(끄면 맑음 고정·조명탄 거부), `조명탄 300` 버튼(쿨다운 표시).
+7. **v13 기능 유지**: look-ahead 카메라, 상시 대기 트럭 2대·왕복 셔틀·경유 정차 2.5초·25초 보급, '따라와' 절대 추종, 조심 이동, V13FX 합성 비명·먼 포성, 위협 마커·히트마커·제압 비네트·상태점·핑, 200명 20Hz sim 60fps.
 
 ## 조작
 - 왼쪽 캔버스 드래그: 이동(조이스틱) · **사격 버튼: 누른 채 끌어 조준 → 떼면 발사**
-- 수류탄 드래그 · `재장전`(R) · `분대 트럭`/`중도 하차`/`탑승` · `낙하산 공수` · `무전 보급`(T) · `의무병 호출` · `폭격 요청` · `단발/연발`(V) · 자세(C) · 음소거(M)
-- **⚙ 설정**: 카메라 앞당김(look-ahead) ON/OFF · 사운드 음소거 ON/OFF
-- **트럭**: 150px 이내 아군 트럭에서 `탑승 (n/need)` 원탭 · 56px 이내 자동 탑승 · 전선 뒤에서는 `분대 트럭`으로 호출(플레이어 120px 내 스폰)
-- **미니맵 탭 → 전체 전장 지도** → 진격 핀(반경 225px) · 우상단 24px 토글 · 조준/드래그 0.25초↑ 시 투명도 10%
-
-## v13 구현
-1. **look-ahead 카메라** — 보는 방향(조준 중 `aimInfo().a`, 평시 `player.ang`)으로 가로 44px·세로 64px 오프셋, 하드 클램프 72px, lerp 0.05/프레임, 최대 180px/s. 안전 한계선 가로 32~68%·세로 35~65%. 설정 토글(기본 ON).
-2. **트럭 개편** — 팀당 **상시 대기 2대(본진 1 + 중앙 후방 1)**, pool 6·maxActive 8, 배차 아군 5초/적군 7초, **왕복 셔틀**(도착 후 빈차 복귀→대기), board 4초+grace 8초, 220px/s, 자동 탑승 56px, 원탭 탑승 150px(**`truckBtn` → `truckBoard` 버그 수정**), `callTruck` 후방 어디서든. 점령한 전방 거점 **25초마다 보급 상자**(탄약+60·수류탄+1·직업 보급, 최대 2개) + 트럭 **2.5초 경유 정차**.
-3. **플레이어 분대 '따라와' 절대 추종** — 플레이어 분대·생존·`따라와` 중에는 엄폐 자리 배정·의무병 단독행동·포병 설치·30초 리밸런싱·자동 진격·진격 핀 모두 예외. 산개 반경 44px·후방 ±68°(`(slot-1.5)*0.8rad`)·최소 간격 24px(장애물 근접 10px)·추종 속도 120px/s×(120px↑ ×1.15, 400px↑ ×1.35)·24px 내 정지. 의무병은 슬롯 유지 중 60px 내 부상자만 치료. 트럭 동승 300px 내 동기화·하차 시 44px 링.
-4. **NPC 조심스러운 이동(플레이어 제외)** — 피격 4초 내/제압 중 무릎 ×0.65, 엄폐 120px 내+교전 300px 무릎 ×0.75, 제압+엄폐 없음 엎드림 ×0.35, 최소 유지 1.5초. 스텝 사운드 0.2초 주기·스텝 먼지 상한 24. '따라와' 분대원은 자세만 보조 적용(속도 배율 유지).
-5. **Web Audio 사망 비명·먼 포성(V13FX)** — 3프리셋(남/여/연령) 합성 비명: 240→150Hz 글라이드, 포먼트 700/1100Hz(Q 4~8), 노이즈 20%, 0.25~0.6초, 피치 ±15%. 보이스 풀 4·동시 3·초당 4, 같은 위치 0.3초 내 중복 ±12%, 같은 프레임 3명 이상 전사 시 집단 비명 1회. 가청 760px·`0.42×((760-d)/760)^1.6`·300px 이내 상한. 노이즈 버퍼 1개 재사용, 마스터 게인 0.7, 음소거 토글. 먼 포성 6~14초(교전 4~9초)·lowpass 120~250Hz·0.8~1.4초·0.10~0.18·좌우 패닝.
-6. **전장 HUD 연출** — 화면 밖 위협 마커(900px 내 수류탄·포격·저격, 가장자리 12px·반경 20px·남은 2.5초 비례·임박 0.6초 빨강 맥동·동시 4개·수명 3초), 히트마커 0.18초+명중 피치 ±8%, 제압 비네트 `min(0.45, suppressT×0.35)`·페이드 인 0.15초/아웃 0.4초·오프스크린 캐시 1장, 분대원 머리 위 상태점 6px(적 80px 내 8px·알파 1.0/평시 0.7·HP 3색·사망 회색), 명령 반응 핑 0.6초·20→44px.
-7. **성능** — v12 청크 캐시·LOD·풀 유지. 390×844 실시간 200명+트럭 5대 교전 60fps, sim p95 2.7ms·render p95 1.6ms, 콘솔·페이지·404 오류 0.
+- 수류탄 드래그 · `재장전`(R) · `분대 트럭`/`중도 하차`/`탑승` · `낙하산 공수` · `무전 보급`(T) · `의무병 호출` · `폭격 요청` · `단발/연발`(V) · 자세(C) · 음소거(M) · `조명탄`(F)
+- **⚙ 설정**: 카메라 앞당김 ON/OFF · 사운드 음소거 ON/OFF · 날씨 ON/OFF
+- 미니맵 탭 → 전체 전장 지도 → 진격 핀
 
 ## 옵션 · 검수 훅
-- `?v=13`, `?debug=perf&v=13`, `?seed=N`, `?manual=1`
-- `window.__RF`: `state()`(camera/audio/threats/follow/cautious/fx/pointSupply 포함), `cameraInfo/setCamLook/toggleCamLook`, `truckInfo/truckBtnAction/boardableTruck/supplyInfo/callTruck/disembark`, `followInfo/setOrder/pingSquad`, `cautiousInfo`, `audioInfo/initAudio/toggleMute/setMuted`, `threatInfo/threatItems/fxInfo/forceSuppress/addThreat`, `setCamLook` 등
+- `?v=14`, `?debug=perf&v=14`, `?seed=N`, `?manual=1`
+- `window.__RF`: 기존 v13 훅 + `envInfo/envSetPhase/envSetTime/envSetWeather/envSetWeatherOn/envUseFlare/envFlareAt/envForceLightning/envOffsets/audioBankInfo/audioPlay/audioThunder/audioBankReset/audioFrame`, `state()`(env·audioBank 포함)
