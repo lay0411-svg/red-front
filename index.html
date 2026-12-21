@@ -2108,7 +2108,7 @@ function cellNear(x,y){ var out=[]; var cx=Math.floor(x/CELL),cy=Math.floor(y/CE
 function cellRebuild(){ cellMap.clear(); for(var i=0;i<forts.length;i++)cellAdd(forts[i],'fort'); for(var j=0;j<tents.length;j++)cellAdd(tents[j],'tent'); }
 
 function inTent(u){ for(var i=0;i<tents.length;i++){ var t=tents[i]; if(t.hp>0&&Math.hypot(u.x-t.x,u.y-t.y)<=TENT.radius)return t; } return null; }
-function fortBehind(u,within){ var r=within||FORT.protectR; for(var i=0;i<forts.length;i++){ var f=forts[i]; var dx=u.x-f.x,dy=u.y-f.y; var d=Math.hypot(dx,dy); if(d>r)continue; var dot=dx*Math.cos(f.ang)+dy*Math.sin(f.ang); if(dot<0)return f; } return null; }
+function fortBehind(u,within){ var r=within||FORT.protectR; var half=FORT.halfD||9; for(var i=0;i<forts.length;i++){ var f=forts[i]; var dx=u.x-f.x,dy=u.y-f.y; var d=Math.hypot(dx,dy); if(d-half>r)continue; var dot=dx*Math.cos(f.ang)+dy*Math.sin(f.ang); if(dot<0)return f; } return null; } // 진지 뒤쪽 가장자리(±9px)에서 36px 이내
 function fortCoverInfo(u){ if((u.stance||0)<1)return null; var f=fortBehind(u); if(!f)return null; return {fort:f,mul:FORT.coverMul,minP:NIGHT.fortMinHit}; }
 function fortNightVision(u){ var f=fortBehind(u); if(f&&night())return NIGHT.fortVision; return 0; }
 
@@ -2156,15 +2156,15 @@ function blockBulletByObject(b){
       var ang=Math.atan2(b.y-o.y,b.x-o.x);
       if(Math.abs(angDiff(ang,o.ang))*180/Math.PI>FORT.blockDeg)continue;
       if(b.vx*Math.cos(o.ang)+b.vy*Math.sin(o.ang)>=0)continue; // 진지 뒤에서 앞으로 지나가는 탄은 차단 안 함(전방에서 날아드는 탄만)
-      var d=(k==='SNIPER')?FORT.dmg.SNIPER:(k==='MG')?FORT.dmg.MG:FORT.dmg[k]||2;
+      var kf=b.veh?'MG':k; var d=(kf==='SNIPER')?FORT.dmg.SNIPER:(kf==='MG')?FORT.dmg.MG:FORT.dmg[kf]||2;
       o.hp-=d; b.life=0;
       try{ spawnFx(b.x,b.y,0.3,'spark'); spawnFx(b.x,b.y,0.3,'dust'); snd('hit',b.x,b.y,{mat:'dirt'}); }catch(e){}
       if(o.hp<=0)collapseFort(o);
       return true;
     } else if(it.kind==='tent'){
-      if(Math.abs(b.x-o.x)>30||Math.abs(b.y-o.y)>26)continue;
-      if(Math.abs(b.x-o.x)<20&&Math.abs(b.y-o.y)<16){
-        var d2=(k==='SNIPER')?TENT.dmg.SNIPER:(k==='MG')?TENT.dmg.MG:TENT.dmg[k]||2;
+      if(segCir(b.px,b.py,b.x,b.y,o.x,o.y,20)<0)continue; // v14-B: 끝점이 아니라 선분으로 판정(빠른 탄 통과 방지)
+      {
+        var kt=b.veh?'MG':k; var d2=(kt==='SNIPER')?TENT.dmg.SNIPER:(kt==='MG')?TENT.dmg.MG:TENT.dmg[kt]||2;
         o.hp-=d2; b.life=0;
         try{ spawnFx(b.x,b.y,0.3,'spark'); snd('hit',b.x,b.y,{mat:'dirt'}); }catch(e){}
         if(o.hp<=0)collapseTent(o);
@@ -2207,7 +2207,7 @@ function validate(kind,x,y){
   try{ if(!canWalk(x,y))return {ok:false,reason:'지형 불가'}; }catch(e){}
   return {ok:true,reason:''};
 }
-function canDoPlayer(){ return !!(player&&player.state==='alive'); }
+function canDoPlayer(){ return !!(player&&player.state==='alive'&&!player.inHumvee); } // v14-B(Claude 리뷰): 험비 탑승 중 설치 불가
 function setPreview(kind){
   if(!canDoPlayer())return false;
   if(build)return false;
@@ -2288,7 +2288,7 @@ function tick1s(){
     var t=tents[i]; if(t.hp<=0)continue;
     var nt=night(); var rate=TENT.heal*(nt?TENT.nightMul:1);
     for(var j=0;j<units.length;j++){
-      var u=units[j]; if(u.state!=='alive')continue;
+      var u=units[j]; if(u.state!=='alive'||u.team!==t.team)continue; // v14-B: 자기 팀만 회복(적 회복 금지)
       if(Math.hypot(u.x-t.x,u.y-t.y)>TENT.radius)continue;
       var quiet=!(curTick()-(u.lastShotTick||-999)<=TENT.quietT*20) && !(curTick()-(u.lastHurtTick||-999)<=TENT.quietT*20);
       if(quiet&&u.hp<u.max){ var before=u.hp; u.hp=Math.min(u.max,u.hp+rate); if(u.isPlayer)stats.tentHeal+=u.hp-before; }
@@ -2319,7 +2319,7 @@ function tick1s(){
     var inZone=Math.hypot(hv.x-zx,hv.y-zy)<=HV.zoneR;
     if(!inZone)continue;
     if(!(hv.stopped||Math.abs(hv.speed||0)<5))continue;
-    if(!player||player.team!==hv.team||player.state!=='alive')continue;
+    if(!player||player.team!==hv.team||player.state!=='alive'||player.inHumveeId!==hv.id)continue; // v14-B: 그 험비에 탑승 중일 때만 정비
     if(hv.hp<hv.maxHp&&player.money>=HV.repairCost){ player.money-=HV.repairCost; hv.hp=hv.maxHp; stats.humveeRepairs++; say2('험비 수리 완료 −'+HV.repairCost+'원'); }
     if(hv.ammo<hv.maxAmmo&&player.money>=HV.ammoCost){ player.money-=HV.ammoCost; hv.ammo=hv.maxAmmo; hv.heat=0; stats.humveeRearms++; say2('험비 기관총 재보급 '+hv.maxAmmo+'발 −'+HV.ammoCost+'원'); }
   }
@@ -2344,7 +2344,7 @@ function spawnHumvee(team){
 function driving(P){ return !!(P&&P.inHumvee&&P.state==='alive'); }
 function humveeOf(P){ if(!P||!P.inHumvee)return null; return humvees.find(function(h){return h.id===P.inHumveeId;})||null; }
 function boardHumvee(P,h){
-  if(!P||!h||P.state!=='alive'||h.state==='dead'||driving(P))return false;
+  if(!P||!h||P.state!=='alive'||h.state==='dead'||driving(P)||h.team!==P.team)return false; // 적 험비 탑승 금지
   if(Math.hypot(P.x-h.x,P.y-h.y)>60)return false;
   h.state='crew'; h.driverId=P.id; P.inHumvee=true; P.inHumveeId=h.id; P.inHumveeH=null;
   try{ aiming=false; aimStick.id=null; knob.style.transform=''; }catch(e){}
@@ -2354,7 +2354,7 @@ function boardHumvee(P,h){
 function disembarkHumvee(P){
   P=P||player; var h=humveeOf(P); if(!h)return false;
   h.driverId=null; h.state='idle'; h.speed=0; h.stopped=true; P.inHumvee=false; P.inHumveeId=0;
-  var a=(h.ang||0)+Math.PI/2; var pos=nearWalk(h.x+Math.cos(a)*34,h.y+Math.sin(a)*34); P.x=pos.x; P.y=pos.y; P.vx=P.vy=0;
+  var a=(h.ang||0)+Math.PI/2; var pos=nearWalk(h.x+Math.cos(a)*34,h.y+Math.sin(a)*34); P.x=pos.x; P.y=pos.y; P.vx=P.vy=0; P.noBoard=h.id; // 방금 내린 험비 재탑승 방지(70px 벗어나면 해제)
   say2('험비 하차'); return true;
 }
 function destroyHumvee(h,src){
@@ -2401,14 +2401,14 @@ function drive(P,dt,joy,keys){
     try{ var best=null,bd=HV.turretRange; var cand=hashNear(h.x,h.y,HV.turretRange,tmpHum); for(var i=0;i<cand.length;i++){ var v=cand[i]; if(v.team===h.team||v.state!=='alive')continue; var d=Math.hypot(v.x-h.x,v.y-h.y); if(d<bd&&isVis(h.team,v.x,v.y)&&!concealedFrom(v,h.team)){bd=d;best=v;} } h.gunnerTarget=best; }catch(e){}
   }
   if(h.gunnerBurst>0&&h.gunnerTarget&&h.gunnerTarget.state==='alive'&&h.ammo>0&&h.overheatT<=0){
-    if(h.gunnerBurstT<=0){ h.gunnerBurstT=HV.rof; h.gunnerBurst--; fireHumveeShot(h,Math.atan2(h.gunnerTarget.y-h.y,h.gunnerTarget.x-h.x)+rnd(-0.05,0.05)*2.4); }
-    else h.gunnerBurstT-=dt;
+    h.gunnerBurstT-=dt;
+    while(h.gunnerBurstT<=1e-6&&h.gunnerBurst>0&&h.ammo>0&&h.overheatT<=0){ h.gunnerBurstT+=HV.rof; h.gunnerBurst--; fireHumveeShot(h,Math.atan2(h.gunnerTarget.y-h.y,h.gunnerTarget.x-h.x)+rnd(-0.05,0.05)*2.4); } // v14-B: 누적 간격으로 정확히 10발/s
   }
 }
 var tmpHum=[];
 function fireHumveeShot(h,a){
   if(!h||h.ammo<=0||h.overheatT>0)return false;
-  h.ammo--; h.heat++; if(h.heat>=HV.overheatShots){ h.heat=0; h.overheatT=HV.overheatT; }
+  h.ammo--; h.heat++; h.lastFireTick=curTick(); if(h.heat>=HV.overheatShots){ h.heat=0; h.overheatT=HV.overheatT; }
   var mx=h.x+Math.cos(a)*26,my=h.y+Math.sin(a)*26;
   var ox=rnd(-HV.spread,HV.spread),oy=rnd(-HV.spread,HV.spread);
   var tx=mx+Math.cos(a)*HV.turretRange+ox, ty=my+Math.sin(a)*HV.turretRange+oy;
@@ -2434,7 +2434,7 @@ function bulletHitVehicle(b){
   for(var i=0;i<humvees.length;i++){
     var h=humvees[i]; if(h.state==='dead')continue;
     if(b.owner&&b.owner.team===h.team)continue;
-    if(Math.abs(h.x-b.x)>34||Math.abs(h.y-b.y)>24)continue;
+    if(segCir(b.px,b.py,b.x,b.y,h.x,h.y,30)<0)continue; // v14-B: 선분 판정(빠른 탄 통과 방지)
     var dmg=0,ric=false;
     if(b.veh)dmg=HV.mgDmg;
     else { var k=wpnKey(b.owner); if(k==='SNIPER')dmg=HV.sniperDmg; else if(k==='MG')dmg=HV.infMgDmg;
@@ -2603,7 +2603,7 @@ function update(dt){
   if(radio.cdCas>0)radio.cdCas=Math.max(0,radio.cdCas-dt);
   for(var t=0;t<2;t++)for(var i=0;i<RAD.aaHQGuns;i++)if(aaHQ[t][i]>0)aaHQ[t][i]=Math.max(0,aaHQ[t][i]-dt);
   for(var p=0;p<aaPt.length;p++)if(aaPt[p]>0)aaPt[p]=Math.max(0,aaPt[p]-dt);
-  for(var hi=0;hi<humvees.length;hi++){ var hh=humvees[hi]; if(hh.overheatT>0)hh.overheatT=Math.max(0,hh.overheatT-dt); if(hh.state==='dead'&&hh.deadT>0)hh.deadT-=dt; }
+  for(var hi=0;hi<humvees.length;hi++){ var hh=humvees[hi]; if(hh.overheatT>0)hh.overheatT=Math.max(0,hh.overheatT-dt); if(hh.state==='dead'&&hh.deadT>0)hh.deadT-=dt; if(hh.heat>0&&curTick()-(hh.lastFireTick||-999)>12)hh.heat=Math.max(0,hh.heat-dt*20); } // v14-B: 사격 멈추면 열 식음(20/s)
   // 험비 사망 처리: deadT 종료 후 제거는 1초 코루틴 때 재출고로 대체 (여기선 유지)
   // strikes 정리
   for(var si=strikes.length-1;si>=0;si--){ var st=strikes[si]; if(curTick()>st.arriveTick+80)strikes.splice(si,1); }
@@ -2653,7 +2653,7 @@ function update(dt){
   // 무전병 아군 라벨/안테나 점멸은 렌더에서 처리
   // 운전병: 험비 56px 자동 탑승 (운전병 병과만)
   if(P.cls==='driver'&&P.state==='alive'&&!driving(P)){
-    for(var b=0;b<humvees.length;b++){ var hb=humvees[b]; if(hb.state==='dead')continue; if(Math.hypot(P.x-hb.x,P.y-hb.y)<56){ boardHumvee(P,hb); break; } }
+    for(var b=0;b<humvees.length;b++){ var hb=humvees[b]; if(hb.state==='dead'||hb.team!==P.team)continue; var hd=Math.hypot(P.x-hb.x,P.y-hb.y); if(P.noBoard===hb.id){ if(hd>70)P.noBoard=0; continue; } if(hd<56){ boardHumvee(P,hb); break; } }
   }
   // 1초 코루틴
   if(curTick()%20===0)tick1s();
@@ -2673,9 +2673,13 @@ function bindUI(){
     function bindHold(btn,kind){
       if(!btn)return;
       var fire=function(e){ if(e&&e.preventDefault)e.preventDefault(); if(build)return; if(preview&&preview.kind===kind)confirmPreview(); else setPreview(kind); };
-      btn.addEventListener('touchstart',function(e){ e.preventDefault(); holdBtn={K:kind,t:0}; fire(e); },{passive:false});
-      btn.addEventListener('touchend',function(e){ e.preventDefault(); holdBtn=null; },{passive:false});
-      btn.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); }); // 모바일 touchstart로만 처리
+      var lastTouch=-9999;
+      btn.addEventListener('touchstart',function(e){ lastTouch=Date.now(); e.preventDefault(); holdBtn={K:kind,t:0}; fire(e); },{passive:false});
+      btn.addEventListener('touchend',function(e){ lastTouch=Date.now(); e.preventDefault(); holdBtn=null; },{passive:false});
+      btn.addEventListener('touchcancel',function(e){ lastTouch=Date.now(); holdBtn=null; },{passive:false}); // v14-B: 터치 취소 시 홀드 해제
+      btn.addEventListener('mousedown',function(e){ if(e.button!==0||Date.now()-lastTouch<600)return; holdBtn={K:kind,t:0}; fire(e); }); // PC 마우스 지원
+      btn.addEventListener('mouseup',function(){ holdBtn=null; }); btn.addEventListener('mouseleave',function(){ holdBtn=null; });
+      btn.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); });
     }
     bindHold(fb,'fort'); bindHold(tb,'tent');
     if(cb)cb.addEventListener('click',function(e){ if(e&&e.preventDefault)e.preventDefault(); cancelBuild(); });
@@ -2730,13 +2734,14 @@ function reset(){
 function onSpawn(P){
   if(!P)return;
   P.sandbagCarry=FORT.carryStart; P.tentSupply=0; P.exposeT=0;
-  P.inHumvee=false; P.inHumveeId=0;
+  P.inHumvee=false; P.inHumveeId=0; P.noBoard=0;
   if(!P.isPlayer)return; // NPC 리스폰은 플레이어 설치·무전 UI를 건드리지 않는다
   preview=null; build=null; radio.comm=null;
   if(radio.mode!=='idle'){ radio.mode='idle'; showSheet(false); }
 }
 function onPlayerDeath(P){
   if(radio.comm){ radio.comm=null; stats.commCancels++; } // 교신 중 사망 0원
+  if(build){ try{ cancelBuild('사망 — 설치 취소·100% 반환'); }catch(e){ build=null; } } // v14-B(Claude 리뷰): 사망 시 텐트 650원 환급·모래주머니 반환
   preview=null; build=null;
   if(P&&P.inHumvee){ var h=humveeOf(P); if(h){ h.driverId=null; h.state='idle'; h.speed=0; } P.inHumvee=false; P.inHumveeId=0; if(radio.mode!=='idle')radio.mode='idle'; showSheet(false); }
 }
@@ -4193,7 +4198,7 @@ function update(dt){
       let inCov=false;
       if(v.cover&&far){ const cv2=v.cover; inCov=!cv2.dir||((cv2.cx-v.x)*(b.sx-v.x)+(cv2.cy-v.y)*(b.sy-v.y)>=0); } // 표적→사수 방향에 엄폐물이 있을 때만(중심에 딱 서면 0 허용)
       let p=base; if(inCov)p=Math.max(0.20,base*0.5); if(v.stance===2)p=0.10;
-      if(typeof V14B!=='undefined'&&far){ const fc=V14B.fortCoverInfo(v); if(fc&&v.stance!==2){ p=Math.max(fc.minP,p*fc.mul); } } // v14-B 진지 뒤 36px ×0.75·하한 15%
+      if(typeof V14B!=='undefined'&&far){ const fc=V14B.fortCoverInfo(v); if(fc&&v.stance!==2){ p=Math.max(Math.min(fc.minP,p),p*fc.mul); } } // v14-B 진지 뒤 36px ×0.75·하한 15%(엎드려 0.10 유지)
       if(rand()<=p){ b.life=0; spawnFx(v.x,v.y,0.35,'blood'); snd('hit',v.x,v.y,{mat:'flesh'}); if(b.sup)v.suppressT=Math.max(v.suppressT,2.0); hurt(v,b.dmg,b.owner); continue; }
       if(inCov){ b.life=0; spawnFx(v.x+rnd(-6,6),v.y+rnd(-4,4),0.3,'spark'); snd('hit',v.x,v.y,{mat:(v.cover&&v.cover.type==='hedge')?'dirt':'ric'}); continue; }
       if(b.sup&&v.team!==b.owner.team&&Math.hypot(v.x-b.x,v.y-b.y)<34)v.suppressT=Math.max(v.suppressT,1.2); // v12 MG 제압(스침)
