@@ -240,25 +240,29 @@ const visByTeam=[new Uint8Array(FW*FH),new Uint8Array(FW*FH)];
 const expByTeam=[new Uint8Array(FW*FH),new Uint8Array(FW*FH)];
 let fogCanvas=document.createElement('canvas');fogCanvas.width=FW;fogCanvas.height=FH;
 const fogCtx=fogCanvas.getContext('2d');let fogImg=fogCtx.createImageData(FW,FH);
+const VOFF={};
+function visOffsets(r){let o=VOFF[r];if(o)return o;o=[];const gr=Math.ceil(r/FS);for(let dy=-gr;dy<=gr;dy++)for(let dx=-gr;dx<=gr;dx++){if((dx*dx+dy*dy)*FS*FS>r*r)continue;o.push(dx,dy);}VOFF[r]=o;return o;}
+let _vr=0;const VNEAR2=VNEAR*VNEAR,COS_H=Math.cos(VHALF),COS_H2=COS_H*COS_H;
 function updateVision(team){
-  const vis=visByTeam[team],exp=expByTeam[team]; vis.fill(0);
-  const revealCircle=(x,y,r)=>{const gr=Math.ceil(r/FS),cx=x/FS|0,cy=y/FS|0;for(let dy=-gr;dy<=gr;dy++)for(let dx=-gr;dx<=gr;dx++){if(dx*dx+dy*dy>gr*gr)continue;const gx=cx+dx,gy=cy+dy;if(gx<0||gy<0||gx>=FW||gy>=FH)continue;vis[gy*FW+gx]=1;exp[gy*FW+gx]=1;}};
+  const vis=visByTeam[team],exp=expByTeam[team];vis.fill(0);
   for(const u of units){
     if(u.team!==team)continue;
     if(u.state==='dead')continue;
     if(u.state==='truck'&&!u.isPlayer)continue;
-    const r=VR[u.cls]||300; const gr=Math.ceil(r/FS),cx=u.x/FS|0,cy=u.y/FS|0;
-    const fx=Math.cos(u.ang),fy=Math.sin(u.ang),cosH=Math.cos(VHALF);
-    for(let dy=-gr;dy<=gr;dy++)for(let dx=-gr;dx<=gr;dx++){
-      const d2=dx*dx+dy*dy; if(d2>gr*gr)continue;
-      const wxx=(cx+dx)*FS+FS/2-u.x, wyy=(cy+dy)*FS+FS/2-u.y; const d=Math.hypot(wxx,wyy);
-      if(d>r)continue;
-      const gx=cx+dx,gy=cy+dy; if(gx<0||gy<0||gx>=FW||gy>=FH)continue;
-      if(d<=VNEAR || (wxx*fx+wyy*fy)>=d*cosH){vis[gy*FW+gx]=1;exp[gy*FW+gx]=1;}
+    const r=VR[u.cls]||300,r2=r*r,offs=visOffsets(r);
+    const ucx=u.x/FS|0,ucy=u.y/FS|0;
+    const fx=Math.cos(u.ang),fy=Math.sin(u.ang);
+    for(let k=0;k<offs.length;k+=2){
+      const gx=ucx+offs[k],gy=ucy+offs[k+1];if(gx<0||gy<0||gx>=FW||gy>=FH)continue;
+      const i=gy*FW+gx;if(vis[i])continue;
+      const wx=gx*FS+20-u.x,wy=gy*FS+20-u.y,d2=wx*wx+wy*wy;if(d2>r2)continue;
+      if(d2<=VNEAR2){vis[i]=1;exp[i]=1;continue;}
+      const dot=wx*fx+wy*fy;if(dot>0&&dot*dot>=d2*COS_H2){vis[i]=1;exp[i]=1;}
     }
   }
-  for(const p of POINTS)if(p.own===team)revealCircle(p.x,p.y,220);
-  revealCircle(HQS[team].x,HQS[team].y,340);
+  const reveal=(x,y,r)=>{const gr=Math.ceil(r/FS),cx=x/FS|0,cy=y/FS|0;for(let dy=-gr;dy<=gr;dy++)for(let dx=-gr;dx<=gr;dx++){if((dx*dx+dy*dy)*FS*FS>r*r)continue;const gx=cx+dx,gy=cy+dy;if(gx<0||gy<0||gx>=FW||gy>=FH)continue;vis[gy*FW+gx]=1;exp[gy*FW+gx]=1;}};
+  for(const p of POINTS)if(p.own===team)reveal(p.x,p.y,220);
+  reveal(HQS[team].x,HQS[team].y,340);
 }
 function updateAllVision(){updateVision(0);updateVision(1);}
 function isVis(team,x,y){const gx=x/FS|0,gy=y/FS|0;if(gx<0||gy<0||gx>=FW||gy>=FH)return false;return visByTeam[team][gy*FW+gx]===1;}
@@ -352,7 +356,7 @@ function hashNear(x,y,r,out){
 /* ---------- 길찾기 (A* 40px 격자) ---------- */
 let NAV=null;
 function buildNav(){NAV=new Uint8Array(NW*NH);for(let j=0;j<NH;j++)for(let i=0;i<NW;i++){const x=i*NC+NC/2,y=j*NC+NC/2;const ok=canWalk(x,y)&&canWalk(x-8,y)&&canWalk(x+8,y)&&canWalk(x,y-8)&&canWalk(x,y+8);NAV[j*NW+i]=ok?1:0;}}
-function losWalk(ax,ay,bx,by){const d=Math.hypot(bx-ax,by-ay),n=Math.ceil(d/10);for(let k=1;k<=n;k++){const t=k/n,x=ax+(bx-ax)*t,y=ay+(by-ay)*t;if(!canWalk(x,y)||!canWalk(x+6,y)||!canWalk(x-6,y))return false;}return true;}
+function losWalk(ax,ay,bx,by){const d=Math.hypot(bx-ax,by-ay),n=Math.ceil(d/16);for(let k=1;k<=n;k++){const t=k/n,x=ax+(bx-ax)*t,y=ay+(by-ay)*t;if(!canWalk(x,y)||!canWalk(x+6,y)||!canWalk(x-6,y))return false;}return true;}
 function nearestFree(i,j){i=clamp(i,0,NW-1);j=clamp(j,0,NH-1);if(NAV[j*NW+i])return [i,j];for(let r=1;r<12;r++)for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){const a=i+di,b=j+dj;if(a>=0&&b>=0&&a<NW&&b<NH&&NAV[b*NW+a])return [a,b];}return null;}
 const _g=new Float32Array(NW*NH),_from=new Int32Array(NW*NH),_seen=new Uint16Array(NW*NH);let _stamp=0;
 function findPath(ax,ay,bx,by){
@@ -373,7 +377,7 @@ function findPath(ax,ay,bx,by){
 let _pathBudget=0;
 function navMove(u,gx,gy,dt,mul){
   // v11: 직선 이동 가능 여부(losWalk)를 4틱마다·목표 변경 시에만 재검사 (200명 이동 비용 절감)
-  if(!u.losOK||tick-(u.losT||-999)>=4||Math.abs((u.losX||0)-gx)>30||Math.abs((u.losY||0)-gy)>30){u.losOK=losWalk(u.x,u.y,gx,gy);u.losT=tick;u.losX=gx;u.losY=gy;}
+  if(!u.losOK||tick-(u.losT||-999)>=6||Math.abs((u.losX||0)-gx)>30||Math.abs((u.losY||0)-gy)>30){u.losOK=losWalk(u.x,u.y,gx,gy);u.losT=tick;u.losX=gx;u.losY=gy;}
   if(u.losOK){u.path=null;moveUnit(u,gx-u.x,gy-u.y,dt,mul);return;}
   u.stuckT=(u.stuckT||0)+dt;
   if(u.stuckT>0.9){const moved=Math.hypot(u.x-(u.sx0||0),u.y-(u.sy0||0));u.sx0=u.x;u.sy0=u.y;u.stuckT=0;if(moved<6){u.path=null;u.unstick=0.5;u.unA=rnd(0,6.28);}}
@@ -1059,7 +1063,9 @@ function update(dt){
     }
   }
   // 시야·안개 0.5초 주기
-  if(tick%10===0){ updateAllVision(); updatedFogCanvas(); frontAlert=routeOverlap(); }
+  // v11: 시야 갱신을 팀별로 분산(같은 0.5초 주기, 틱당 비용 절반) — tick%10==0 팀0, tick%10==5 팀1
+  if(tick%10===0){ updateVision(0); if(player&&player.team===0)updatedFogCanvas(); frontAlert=routeOverlap(); }
+  if(tick%10===5){ updateVision(1); if(player&&player.team===1)updatedFogCanvas(); }
 }
 function playerAirstrike(){
   if(!player||player.state!=='alive')return;
