@@ -94,7 +94,7 @@ canvas{display:block;position:fixed;left:0;top:0}
 .rsCard span,.rsSpawn span{font-size:10px;color:#aaa}
 .rsCard.sel,.rsSpawn.sel{border-color:#e0b050;background:#3a2c12;box-shadow:0 0 0 1px #e0b050 inset}
 .rsSpawns{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-#rsFoot{position:sticky;bottom:0;padding-top:8px;background:linear-gradient(180deg,rgba(6,8,6,0),rgba(6,8,6,.95) 30%)}
+#rsFoot{position:sticky;bottom:0;margin-top:auto;padding-top:8px;background:linear-gradient(180deg,rgba(6,8,6,0),rgba(6,8,6,.95) 30%)}
 #rsGo{width:100%;min-height:64px;border-radius:14px;border:0;background:#a8352a;color:#fff;font-size:17px;font-weight:800;letter-spacing:.5px}
 #rsGo.sel{background:#1f6b3a}
 body.prestart #respawn{display:none!important}
@@ -650,7 +650,8 @@ function setMuted(m){
 }
 
 /* 프레임당 1소스 제한용 — part5 loop가 매 프레임 시작 시 호출 */
-function frame(){ V.frameSpawned=0; V.st.frames++; }
+function prioOf(kind,opt){ if(kind==='boom')return 3; if((kind==='hit'&&(!opt||!opt.mat||opt.mat==='flesh'))||kind==='door'||kind==='brake'||kind==='tire')return 2; return 1; }
+function frame(){ V.frameSpawned=0; V.st.frames++; if(V.pend){ var p=V.pend; V.pend=null; if(play(p.kind,p.x,p.y,p.opt))V.st.deferPlayed=(V.st.deferPlayed||0)+1; } } // v14-A2h(Hark): 대기 1건을 이번 프레임 첫 소스로
 function setListener(px,py){ V.lx=px; V.ly=py; V.hasListener=true; }
 
 /* 루프 소스: src → (선택) 피킹 EQ 250Hz +6dB → gain → master */
@@ -831,7 +832,7 @@ function playScream(list){
   near.sort(function(a,b){return a.d-b.d;});
   var pickIt=near[0], group=near.length>=3;
   var vol;
-  if(group) vol=0.42;
+  if(group) vol=(pickIt.d<=SCREAM_NEAR)?0.42:0.42*Math.pow(Math.max(0,1-(pickIt.d-SCREAM_NEAR)/(SCREAM_CUT-SCREAM_NEAR)),1.2); // v14-A2h(Hark): 집단도 거리 감쇠
   else if(pickIt.d<=SCREAM_NEAR) vol=0.42-0.08*(pickIt.d/SCREAM_NEAR);        // 0.42 → 0.34
   else vol=0.34*Math.pow(Math.max(0,1-(pickIt.d-SCREAM_NEAR)/(SCREAM_CUT-SCREAM_NEAR)),1.2);
   if(pickIt.e.player) vol=0.45;
@@ -867,11 +868,12 @@ function play(kind, x, y, opt){
   var dist=0;
   if(typeof x==='number'&&V.hasListener) dist=Math.hypot(x-V.lx, y-V.ly);
   if(dist>CUT){ V.st.dropDist++; return false; }
-  if(V.frameSpawned>=1){ V.st.dropFrame++; return false; }
+  if(V.frameSpawned>=1){ V.st.dropFrame++; var pr=prioOf(kind,opt); if(pr>=2&&(!V.pend||pr>V.pend.pr||(pr===V.pend.pr&&dist<V.pend.d))){ V.pend={kind:kind,x:x,y:y,opt:opt,pr:pr,d:dist}; V.st.deferred=(V.st.deferred||0)+1; } return false; } // v14-A2h(Hark): 우선순위 대기
   if(V.active>=CONC||V.active>=POOL){ V.st.dropConc++; return false; }
   var now=nowMs();
   if(kind==='hit'&&(opt.mat===undefined||opt.mat==='flesh')){
     // v14-A2: 전투게임식 hit_body 합성 레이어(+CC0 베이스) — 프레임 슬롯은 사용
+    var hbk='hit_body|'+(Math.round((x||0)/45))+','+(Math.round((y||0)/45)); if(V.lastDup[hbk]&&now-V.lastDup[hbk]<DUP_MS){ V.st.dropDup++; return false; } // v14-A2h(Hark): 0.2초 중복 방지
     if(!soundHitBody(dist,opt)) return false;
     V.frameSpawned++; V.lastDup['hit_body|'+(Math.round((x||0)/45))+','+(Math.round((y||0)/45))]=now;
     return true;
@@ -973,7 +975,7 @@ function stats(){
     byKind:Object.assign({},V.st.byKind)});
 }
 function resetForTest(){
-  V.active=0; V.frameSpawned=0; V.lastDup=Object.create(null); V.lastScreamT=-9999; V.screamActive=0; V.lastWhizT=-9999; V.lastSelfT=-9999;
+  V.active=0; V.frameSpawned=0; V.lastDup=Object.create(null); V.pend=null; V.st.deferred=0; V.st.deferPlayed=0; V.lastScreamT=-9999; V.screamActive=0; V.lastWhizT=-9999; V.lastSelfT=-9999;
   V.st.played=0; V.st.byKind={}; V.st.dropDist=0; V.st.dropFrame=0; V.st.dropConc=0; V.st.dropDup=0; V.st.thunder=0; V.st.screamSlot=0; V.st.screamDropCd=0; V.st.screamDropDist=0; V.st.screamDropConc=0; V.st.screamGroups=0; V.st.whiz=0; V.st.whizDropCd=0; V.st.hitSelf=0; V.st.hitSelfDropCd=0;
 }
 
