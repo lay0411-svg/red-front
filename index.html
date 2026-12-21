@@ -2729,6 +2729,7 @@ function onSpawn(P){
   if(!P)return;
   P.sandbagCarry=FORT.carryStart; P.tentSupply=0; P.exposeT=0;
   P.inHumvee=false; P.inHumveeId=0;
+  if(!P.isPlayer)return; // NPC 리스폰은 플레이어 설치·무전 UI를 건드리지 않는다
   preview=null; build=null; radio.comm=null;
   if(radio.mode!=='idle'){ radio.mode='idle'; showSheet(false); }
 }
