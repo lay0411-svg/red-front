@@ -1,0 +1,178 @@
+{
+ "version": 1,
+ "source": "ai",
+ "note": "M3: M2.5 AI 실사 스프라이트(병사 5역할·지프) 그대로 재사용 + M3 설치형 모래주머니 스프라인(sandbag.png) 추가. 대형 배경은 bg_normandy.jpg + detail_ground.jpg.",
+ "cell": 128,
+ "mode": "combined",
+ "sheets": {
+  "soldiers": "soldier_ai_atlas.png"
+ },
+ "directionCount": 8,
+ "directionOrder": [
+  "N",
+  "NE",
+  "E",
+  "SE",
+  "S",
+  "SW",
+  "W",
+  "NW"
+ ],
+ "frames": [
+  "idle",
+  "walkA",
+  "walkB",
+  "fire",
+  "dead"
+ ],
+ "generatedDirections": [
+  "S",
+  "SW",
+  "W",
+  "NW"
+ ],
+ "mirroredDirections": [
+  "SE",
+  "E",
+  "NE"
+ ],
+ "synthesizedDirections": [
+  "N"
+ ],
+ "layout": {
+  "columns": 8,
+  "columnIsDirection": true,
+  "rowPerFrame": true
+ },
+ "roles": [
+  {
+   "key": "allied_rifle",
+   "row": 0,
+   "rows": 5,
+   "team": 0,
+   "kind": "rifle",
+   "label": "아군 소총수 · AI 실사 (M1 개런드·올리브드랩)",
+   "heightM": 1.75,
+   "footY": 116
+  },
+  {
+   "key": "allied_medic",
+   "row": 1,
+   "rows": 5,
+   "team": 0,
+   "kind": "medic",
+   "label": "아군 의무병 · AI 실사 (흰 완장만·적십자 없음)",
+   "heightM": 1.75,
+   "footY": 116
+  },
+  {
+   "key": "allied_mg",
+   "row": 2,
+   "rows": 5,
+   "team": 0,
+   "kind": "mg",
+   "label": "아군 기관총수 · AI 실사 (M1919·탄띠)",
+   "heightM": 1.75,
+   "footY": 116
+  },
+  {
+   "key": "allied_radio",
+   "row": 3,
+   "rows": 5,
+   "team": 0,
+   "kind": "radio",
+   "label": "아군 무전병 · AI 실사 (무전기 배낭·채찍 안테나)",
+   "heightM": 1.75,
+   "footY": 116
+  },
+  {
+   "key": "enemy_rifle",
+   "row": 4,
+   "rows": 5,
+   "team": 1,
+   "kind": "enemy_rifle",
+   "label": "독일군 소총수(axis_rifle) · AI 실사 (필드그레이·슈탈헬름·Kar98k)",
+   "heightM": 1.75,
+   "footY": 116
+  }
+ ],
+ "anchor": {
+  "x": 64,
+  "y": 116
+ },
+ "cells": "128×128 RGBA, 1024×3200",
+ "blending": {
+  "ao": {
+   "rx_m": 0.42,
+   "ryRatio": 0.76604,
+   "alpha": 0.45
+  },
+  "shadow": {
+   "sunDeg": 315,
+   "offX_m": 0.18,
+   "offY_m": 0.1,
+   "rx_m": 0.3,
+   "ry_m": 0.14,
+   "alpha": 0.32,
+   "nightMul": 0.5,
+   "rainMul": 1.1
+  },
+  "envTint": {
+   "day": [
+    0.96,
+    0.94,
+    0.88
+   ],
+   "rain": [
+    0.82,
+    0.86,
+    0.86
+   ],
+   "night": [
+    0.6,
+    0.64,
+    0.74
+   ]
+  },
+  "envTintNote": "밤 0.45/0.50/0.60 은 실화면에서 유닛이 순흑 실루엣으로 죽어 0.60/0.64/0.74 로 미세 보정(2026-12-25 M2.5 검수)",
+  "rimLight": {
+   "corner": "top-left",
+   "px": 1.5,
+   "alpha": 0.35
+  },
+  "footDirt": {
+   "px": "3-4",
+   "alpha": 0.55,
+   "color": "#2a2620",
+   "mix": 0.2
+  }
+ },
+ "props": {
+  "jeep": {
+   "sheet": "jeep_willys.png",
+   "worldW": 1.9,
+   "worldL": 3.5,
+   "angleDeg": 10,
+   "xScale": 0.95,
+   "aoRxM": 1.85,
+   "aoRyM": 0.62,
+   "aoDyM": -0.75,
+   "flipY": false,
+   "headlight": {
+    "dx": 1.45,
+    "dy": -0.25,
+    "z": 0.5,
+    "radius": 2.3
+   },
+   "label": "윌리스 지프 · AI 실사 (험비 아님·오픈탑)"
+  },
+  "sandbag": {
+   "sheet": "sandbag.png",
+   "worldW": 1.9,
+   "aoRxM": 0.95,
+   "aoRyM": 0.34,
+   "aoDyM": 0.0,
+   "label": "모래주머니 엄폐물(설치형 25 CP)"
+  }
+ }
+}

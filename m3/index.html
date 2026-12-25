@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d0f">
+<title>붉은 전선 M3 · 대형 오픈맵 전술 (120m · 5거점 자유 점령)</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #d8d2c2;
+    --ink-dim: #9d988c;
+    --amber: #c9a35a;
+    --amber-hi: #f0d79a;
+    --panel: rgba(12, 14, 14, 0.78);
+    --line: rgba(201, 194, 174, 0.32);
+    --ally: #a8d07a;
+    --axis: #e0705a;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0b0d0f; color: var(--ink); overflow: hidden;
+    overscroll-behavior: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; background: #1e201c; }
+
+  /* ---------- 상단: 좌측 상태 · 우측 미니맵 + 컴팩트 토글 ---------- */
+  #topbar {
+    position: fixed; left: 0; right: 0; top: 0; z-index: 5;
+    padding: calc(6px + var(--safe-t)) 8px 14px 10px;
+    background: linear-gradient(rgba(6, 8, 9, 0.86), rgba(6, 8, 9, 0.42) 72%, rgba(6, 8, 9, 0));
+    pointer-events: none;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
+  }
+  #leftCol { min-width: 0; flex: 1 1 auto; }
+  #titleRow { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+  #title { font-size: 13px; font-weight: 800; letter-spacing: -0.02em; color: #ece5d2; text-shadow: 0 1px 3px #000; }
+  #title span { font-size: 9px; font-weight: 600; color: var(--ink-dim); }
+  #badge {
+    display: inline-block; margin-top: 2px; padding: 0 5px; border-radius: 3px;
+    font-size: 8.5px; font-weight: 700; color: var(--amber-hi);
+    border: 1px solid rgba(201, 163, 90, 0.55); background: rgba(20, 18, 12, 0.62);
+  }
+  #badge.blender { color: #b7e0b0; border-color: rgba(146, 196, 137, 0.75); background: rgba(12, 22, 12, 0.72); }
+  #gameLine { margin-top: 3px; font-size: 11.5px; font-weight: 800; color: #f1e9d2; letter-spacing: -0.01em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  #gameLine b { color: #ffd98a; }
+  #objChips { margin-top: 4px; display: flex; gap: 3px; flex-wrap: nowrap; }
+  .chip {
+    flex: 0 0 auto; min-width: 42px; padding: 2px 4px 3px; border-radius: 4px;
+    background: rgba(10, 12, 11, 0.66); border: 1px solid rgba(201, 194, 174, 0.26);
+    display: flex; flex-direction: column; gap: 1px; line-height: 1.05;
+  }
+  .chip .nm { font-size: 7.5px; font-weight: 800; color: #d9d2be; letter-spacing: -0.03em; white-space: nowrap; text-shadow: 0 1px 1px #000; }
+  .chip .nm i { font-style: normal; font-weight: 700; color: #a9a493; margin-left: 2px; }
+  .chip .bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.13); overflow: hidden; }
+  .chip .bar s { display: block; height: 100%; width: 0%; background: #c9c3b4; }
+  .chip.ally { border-color: rgba(168, 208, 122, 0.72); }
+  .chip.ally .bar s { background: var(--ally); }
+  .chip.axis { border-color: rgba(224, 112, 90, 0.72); }
+  .chip.axis .bar s { background: var(--axis); }
+  .chip.hq.ally { box-shadow: 0 0 6px rgba(168, 208, 122, 0.25); }
+  #perfRow { margin-top: 3px; font: 600 9px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfc8b3; opacity: 0.86; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+
+  #rightCol { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; pointer-events: auto; flex: 0 0 auto; }
+  #miniWrap { position: relative; width: 96px; height: 96px; }
+  #minimap {
+    width: 96px; height: 96px; display: block; border-radius: 5px;
+    border: 1px solid rgba(201, 194, 174, 0.55); background: #1a1c18;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); touch-action: manipulation; cursor: pointer;
+  }
+  #miniExpand {
+    position: absolute; right: -2px; top: -2px; width: 20px; height: 20px; padding: 0; line-height: 1;
+    border-radius: 4px; border: 1px solid var(--line); background: rgba(14, 16, 15, 0.85); color: var(--ink);
+    font-size: 11px; font-weight: 800; cursor: pointer; touch-action: manipulation;
+  }
+  .miniRow { display: flex; gap: 3px; align-items: center; }
+  .miniRow button {
+    flex: 0 0 auto; min-width: 30px; min-height: 24px; padding: 0 4px; border-radius: 4px;
+    border: 1px solid var(--line); background: rgba(16, 18, 17, 0.74); color: var(--ink);
+    font-family: inherit; font-size: 9.5px; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap;
+    touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+  }
+  .miniRow button:active { transform: translateY(1px); }
+  .miniRow button.on { background: linear-gradient(#7c7754, #57543c); border-color: var(--amber); color: #fbf3dc; }
+
+  /* ---------- 조준/안내 배너 · 지프 바 ---------- */
+  #aimBanner {
+    display: none; position: fixed; left: 0; right: 0; top: calc(158px + var(--safe-t)); z-index: 6;
+    padding: 0 10px; font-size: 10.5px; font-weight: 800; color: #ffe2b4;
+    text-shadow: 0 1px 3px #000; text-align: center; pointer-events: none;
+  }
+  #aimBanner.show { display: block; }
+  #jeepBar {
+    position: fixed; left: 0; right: 0; bottom: calc(98px + var(--safe-b)); z-index: 6;
+    display: flex; justify-content: center; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 800; color: #ffe6bc; text-shadow: 0 1px 2px #000;
+  }
+  #jeepBar[hidden] { display: none; }
+  #jeepBar button {
+    min-height: 28px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line);
+    background: rgba(20, 22, 20, 0.86); color: var(--ink); font-family: inherit; font-size: 10.5px; font-weight: 800;
+    cursor: pointer; touch-action: manipulation;
+  }
+  #jeepBar button:active { transform: translateY(1px); }
+
+  /* ---------- 하단: 행동 버튼 5개 ---------- */
+  #bottom {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 14px 6px calc(5px + var(--safe-b));
+    background: linear-gradient(rgba(6, 8, 9, 0), rgba(6, 8, 9, 0.68) 40%, rgba(6, 8, 9, 0.92));
+    display: flex; flex-direction: column; gap: 4px; pointer-events: none;
+  }
+  #actionRow { display: flex; gap: 4px; pointer-events: auto; }
+  #actionRow button {
+    flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 2px; border-radius: 7px; border: 1px solid var(--line);
+    background: linear-gradient(rgba(30, 32, 28, 0.88), rgba(16, 18, 16, 0.88)); color: var(--ink);
+    font-family: inherit; font-size: 11px; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap;
+    touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    transition: background 0.12s, border-color 0.12s, transform 0.06s, opacity 0.12s;
+  }
+  #actionRow button:active { transform: translateY(1px); }
+  #actionRow button.armed {
+    background: linear-gradient(#7c4a1e, #4a2a12); border-color: #e8a04e; color: #fff0d2;
+    box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.2), 0 0 12px rgba(232, 160, 78, 0.35);
+  }
+  #actionRow button.cooling { opacity: 0.55; }
+  #hint { font-size: 8.5px; line-height: 1.3; color: #a8a294; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- 증원 · 건설 드로어 ---------- */
+  #drawer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 8;
+    background: rgba(11, 13, 12, 0.96); border-top: 1px solid rgba(201, 163, 90, 0.55);
+    padding: 8px 8px calc(10px + var(--safe-b));
+    box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.5);
+  }
+  #drawer[hidden] { display: none; }
+  #drawerHead { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: #f3ead2; }
+  #drawerCP { margin-left: auto; font-size: 11px; color: #ffd98a; font-weight: 800; }
+  #drawerClose {
+    min-height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line);
+    background: rgba(26, 28, 26, 0.9); color: var(--ink); font-family: inherit; font-size: 10px; font-weight: 800; cursor: pointer;
+  }
+  #drawerGrid { margin-top: 7px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  #drawerGrid button {
+    min-height: 52px; padding: 4px 2px; border-radius: 7px; border: 1px solid var(--line);
+    background: linear-gradient(rgba(32, 34, 30, 0.92), rgba(18, 20, 18, 0.92)); color: var(--ink);
+    font-family: inherit; font-size: 10.5px; font-weight: 800; letter-spacing: -0.04em;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px;
+    cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  #drawerGrid button small { font-size: 7.5px; font-weight: 700; color: #a9a493; letter-spacing: -0.02em; }
+  #drawerGrid button:active { transform: translateY(1px); }
+  #drawerGrid button.disabled { opacity: 0.42; }
+  #drawerNote { margin-top: 6px; font-size: 8.5px; color: #a8a294; text-align: center; }
+
+  /* ---------- 확대 미니맵 ---------- */
+  #miniBigWrap {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(4, 6, 6, 0.66); gap: 8px;
+  }
+  #miniBigWrap[hidden] { display: none; }
+  #miniBig { width: 300px; height: 300px; border-radius: 8px; border: 1px solid rgba(201, 163, 90, 0.65); box-shadow: 0 12px 40px rgba(0,0,0,0.6); cursor: pointer; touch-action: manipulation; }
+  #miniBigNote { font-size: 10px; font-weight: 700; color: #e6dcc2; text-shadow: 0 1px 2px #000; }
+
+  /* ---------- 승리/패배 오버레이 ---------- */
+  #overlay {
+    position: fixed; inset: 0; z-index: 11; display: flex; align-items: center; justify-content: center;
+    background: rgba(4, 6, 6, 0.62); padding: 20px;
+  }
+  #overlay[hidden] { display: none; }
+  #overCard {
+    width: 100%; max-width: 330px; border: 1px solid rgba(201, 163, 90, 0.55); border-radius: 10px;
+    background: rgba(14, 16, 15, 0.94); padding: 18px 16px 14px; text-align: center;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  }
+  #overTitle { font-size: 19px; font-weight: 900; color: #f4ead0; letter-spacing: -0.02em; }
+  #overSub { margin-top: 8px; font-size: 12px; color: #c9c2ae; line-height: 1.45; }
+  #overBtns { margin-top: 14px; display: flex; gap: 8px; }
+  #overBtns button {
+    flex: 1 1 0; min-height: 46px; border-radius: 7px; border: 1px solid var(--line);
+    background: rgba(26, 28, 25, 0.9); color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 800;
+    cursor: pointer; touch-action: manipulation;
+  }
+  #overBtns button.primary { background: linear-gradient(#7c7754, #57543c); border-color: var(--amber); color: #fbf3dc; }
+  #overBtns button[hidden] { display: none; }
+  @media (max-height: 680px) {
+    #hint { display: none; }
+    #actionRow button { min-height: 42px; }
+    #minimap, #miniWrap { width: 84px; height: 84px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="붉은 전선 M3 대형 오픈맵 전술 플레이어블"></canvas>
+
+<div id="topbar">
+  <div id="leftCol">
+    <div id="titleRow"><div id="title">붉은 전선 <span>M3 · 대형 오픈맵 전술</span></div></div>
+    <div id="badge" title="M2.5 AI 실사 스프라이트 그대로 재사용 · Blender 최종 교체 전">AI 실사 스프라이트 · Blender 최종 교체 전</div>
+    <div id="gameLine">CP 60 · 분대 5/12 · 처치 0 · 점수 0</div>
+    <div id="objChips"></div>
+    <div id="perfRow">FPS -- · zoom 1.60×</div>
+  </div>
+  <div id="rightCol">
+    <div id="miniWrap">
+      <canvas id="minimap" width="256" height="256" aria-label="전장 미니맵 (탭하면 카메라 점프)"></canvas>
+      <button type="button" id="miniExpand" title="미니맵 확대" aria-label="미니맵 확대">⤢</button>
+    </div>
+    <div class="miniRow" id="weatherRow">
+      <button type="button" data-w="day" class="on">낮</button>
+      <button type="button" data-w="rain">비</button>
+      <button type="button" data-w="night">밤</button>
+    </div>
+    <div class="miniRow" id="zoomRow">
+      <button type="button" data-z="min">전망</button>
+      <button type="button" data-z="mid" class="on">전술</button>
+      <button type="button" data-z="max">확대</button>
+    </div>
+  </div>
+</div>
+
+<div id="aimBanner"></div>
+
+<div id="jeepBar" hidden>
+  <span id="jeepInfo">지프 · 탑승 0/4</span>
+  <button type="button" id="btnBoard">탑승</button>
+  <button type="button" id="btnUnboard">하차</button>
+  <button type="button" id="btnJeepExit">취소</button>
+</div>
+
+<div id="bottom">
+  <div id="actionRow">
+    <button type="button" id="btnGrenade">수류탄</button>
+    <button type="button" id="btnMortar">박격포 9s</button>
+    <button type="button" id="btnMedic">응급치료</button>
+    <button type="button" id="btnReinforce">증원·건설</button>
+    <button type="button" id="btnJeep">지프</button>
+  </div>
+  <div id="hint">땅 탭: 이동 · 적 탭: 집중 사격 · 두 손가락: 확대/축소 · 드래그: 이동 · 미니맵: 점프</div>
+</div>
+
+<div id="drawer" hidden>
+  <div id="drawerHead">
+    <span>증원 · 건설</span>
+    <span id="drawerCP">CP 60</span>
+    <button type="button" id="drawerClose">닫기</button>
+  </div>
+  <div id="drawerGrid">
+    <button type="button" data-k="rifle">소총수<small>30 CP · 사격</small></button>
+    <button type="button" data-k="mg">기관총수<small>50 CP · 제압</small></button>
+    <button type="button" data-k="medic">의무병<small>45 CP · 흰 완장</small></button>
+    <button type="button" data-k="radio">무전병<small>60 CP · 박격포 9s</small></button>
+    <button type="button" data-k="sandbag">모래주머니<small>25 CP · 엄폐물</small></button>
+  </div>
+  <div id="drawerNote">아군 소유 거점(본진 포함) 반경 안을 탭해 배치 · 최대 분대 12명 · 모래주머니는 아군 주변 16m까지</div>
+</div>
+
+<div id="miniBigWrap" hidden>
+  <canvas id="miniBig" width="600" height="600" aria-label="확대 미니맵"></canvas>
+  <div id="miniBigNote">탭한 곳으로 카메라 즉시 점프 · ⤢ 를 누르면 닫힘</div>
+</div>
+
+<div id="overlay" hidden>
+  <div id="overCard">
+    <div id="overTitle">승리</div>
+    <div id="overSub"></div>
+    <div id="overBtns">
+      <button type="button" id="btnContinue" class="primary">계속 플레이</button>
+      <button type="button" id="btnRestart">다시 시작</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

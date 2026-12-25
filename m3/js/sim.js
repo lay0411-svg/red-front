@@ -1,0 +1,1316 @@
+// 붉은 전선 M3 — 대형 오픈맵(120×120m) 자유도 전술 시뮬레이션
+//
+// · 모든 유저 입력은 명령 함수(cmd*)로만 들어온다:
+//     cmdMoveSquad, cmdFocusTarget, cmdThrowGrenade, cmdCallMortar, cmdMedicHeal,
+//     cmdReinforce(kind,x,y), cmdBuildSandbag(x,y), cmdJeepMove(x,y), cmdJeepBoard, cmdJeepUnboard
+//   → applyCommand({type,...}) 하나로 네트워크(멀티플레이) 명령 디스패치를 교체할 수 있는 구조 유지.
+// · 렌더링 의존성 없음 — Node 헤드리스 시뮬레이션 가능.
+// · 5개 거점 자유 점령(claim -100..+100) · CP 경제 · 증원/건설 · 지프 주행/탑승 · 적 전선 반응 AI · 승리/패배.
+
+import {
+  SIN50, COS50, WORLD_W, WORLD_H, OBJECTIVES, ROADS, RIVER, BRIDGE, OBSTACLES, COVER_ZONES,
+  ALLY_SPAWNS, ALLY_SLOTS, JEEP_START, REINFORCE, SQUAD_MAX, SANDBAG_MAX, CP_START, CP_BASE_RATE,
+  CP_KILL, CP_CAPTURE, AXIS_INITIAL, AXIS_EDGE_SPAWNS,
+} from "./config.js";
+
+export const GRENADE_CD = 6;          // 수류탄 쿨다운 6초
+export const GRENADE_FUSE = 1.0;      // 투척 후 1.0초 지연 폭발
+export const MORTAR_CD = 14;          // 박격포 쿨다운 14초 (무전병 부재)
+export const MORTAR_CD_RADIO = 9;     // 무전병 생존 시 단축
+export const MORTAR_WARN = 1.6;       // 1.6초 예고 후 3연발
+export const MORTAR_SHELLS = 3;
+export const MORTAR_SHELL_GAP = 0.3;
+export const MEDIC_HEAL_CD = 8;       // 응급치료 쿨다운 8초
+export const MEDIC_HEAL_AMOUNT = 22;  // 즉시 소량 회복
+export const MEDIC_HEAL_RADIUS = 6.0;
+export const HQ_HEAL_RATE = 2.5;      // 본진 반경 내 초당 회복
+
+export const JEEP_SPEED = 11.5;       // m/s (보병의 4~5배)
+export const JEEP_TURN = 2.8;         // rad/s
+export const JEEP_CAPACITY = 4;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hypot = Math.hypot;
+
+export function claimOwner(claim) {
+  if (claim >= 99.5) return 0;
+  if (claim <= -99.5) return 1;
+  return -1;
+}
+
+// ---------------------------------------------------------------- 지형 판정
+export function riverAt(y) {
+  const T = RIVER;
+  if (y <= T[0][0]) return { cx: T[0][1], hw: T[0][2] };
+  for (let i = 1; i < T.length; i++) {
+    if (y <= T[i][0]) {
+      const a = T[i - 1], b = T[i];
+      const k = (y - a[0]) / (b[0] - a[0]);
+      return { cx: a[1] + (b[1] - a[1]) * k, hw: a[2] + (b[2] - a[2]) * k };
+    }
+  }
+  const z = T[T.length - 1];
+  return { cx: z[1], hw: z[2] };
+}
+
+export function inRiver(x, y) {
+  const r = riverAt(y);
+  if (Math.abs(x - r.cx) >= r.hw) return false;
+  if (x >= BRIDGE.x0 && x <= BRIDGE.x1 && y >= BRIDGE.y0 && y <= BRIDGE.y1) return false;
+  return true;
+}
+
+// 도로 그래프 (지프 경로 탐색)
+function buildRoadGraph() {
+  const pts = [];
+  const key = new Map();
+  const addPt = (x, y) => {
+    const k = x.toFixed(2) + "," + y.toFixed(2);
+    if (key.has(k)) return key.get(k);
+    const i = pts.length;
+    pts.push([x, y]);
+    key.set(k, i);
+    return i;
+  };
+  const edges = [];
+  for (const line of ROADS) {
+    let prev = -1;
+    for (const [x, y] of line) {
+      const i = addPt(x, y);
+      if (prev >= 0 && prev !== i) edges.push([prev, i]);
+      prev = i;
+    }
+  }
+  const adj = pts.map(() => []);
+  for (const [a, b] of edges) {
+    const d = hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]);
+    adj[a].push([b, d]);
+    adj[b].push([a, d]);
+  }
+  return { pts, adj };
+}
+const ROAD = buildRoadGraph();
+
+function segBlocked(ax, ay, bx, by) {
+  const d = hypot(bx - ax, by - ay);
+  const n = Math.max(1, Math.ceil(d / 1.0));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    if (inRiver(ax + (bx - ax) * t, ay + (by - ay) * t)) return true;
+  }
+  return false;
+}
+
+function rangeOf(u) {
+  if (u.team === 0) return u.kind === "mg" ? 22 : u.kind === "radio" ? 19 : u.kind === "medic" ? 0 : 18;
+  return u.kind === "mg" ? 21 : 16;
+}
+
+export class Sim {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.time = 0;
+    this.phase = "play";           // 'play' | 'victory' | 'defeat'
+    this.defeatReason = null;      // 'wipe' | 'hq'
+    this.endless = false;
+    this.score = 0;
+    this.kills = 0;
+    this.cp = CP_START;
+    this.cpEarned = 0;
+    this.cpSpent = 0;
+    this.objectives = OBJECTIVES.map((o) => ({
+      id: o.id, name: o.name, short: o.short, desc: o.desc, x: o.x, y: o.y, r: o.r,
+      claim: o.start, income: o.income, cover: o.cover,
+      owner: claimOwner(o.start), alliesInside: 0, enemiesInside: 0,
+      captureFlash: 0, lastReactT: -99,
+    }));
+    this.cooldown = { grenade: 0, mortar: 0, medic: 0 };
+    this.grenades = [];
+    this.mortarCalls = [];
+    this.healMarks = [];
+    this.moveMarker = null;
+    this.focusId = null;
+    this.trauma = 0;
+    this.units = [];
+    this.sandbags = [];
+    this.particles = [];
+    this.decals = [];
+    this.lights = [];
+    this.tracers = [];
+    this.events = [];
+    this.jeep = {
+      x: JEEP_START.x, y: JEEP_START.y, heading: JEEP_START.heading,
+      speed: 0, path: [], dest: null, moving: false, dustT: 0, stuckT: 0,
+    };
+    this.axisDirector = { waves: [], nextReinforce: 24, nextProbe: 50, endlessT: 6 };
+    this.nextId = 1;
+    this.stats = {
+      shots: 0, hits: 0, kills: 0, explosions: 0, captures: 0, axisCaptures: 0, axisWaves: 0,
+      heals: 0, grenades: 0, mortars: 0, sandbags: 0, reinforcements: 0, jeepDrives: 0, jeepDistance: 0,
+      commands: { move: 0, focus: 0, grenade: 0, mortar: 0, medic: 0, reinforce: 0, sandbag: 0, jeep: 0 },
+    };
+    this._spawnAllies();
+    this._spawnAxisInitial();
+  }
+
+  // ---------------------------------------------------------------- 상태 getter
+  get combat() { return this.phase === "play" && this.units.some((u) => u.team === 1 && u.alive); }
+  getObjective(id) { return this.objectives.find((o) => o.id === id); }
+  ownedObjectives(team) { return this.objectives.filter((o) => o.owner === team); }
+  hasRadio() { return this.units.some((u) => u.team === 0 && u.kind === "radio" && u.alive); }
+  hasMedic() { return this.units.some((u) => u.team === 0 && u.kind === "medic" && u.alive); }
+  mortarCdMax() { return this.hasRadio() ? MORTAR_CD_RADIO : MORTAR_CD; }
+  alliesAlive() { return this.units.filter((u) => u.team === 0 && u.alive).length; }
+  jeepBoarded() { return this.units.filter((u) => u.team === 0 && u.alive && u.inJeep); }
+  cpRate() { return CP_BASE_RATE + this.objectives.reduce((s, o) => s + (o.owner === 0 ? o.income : 0), 0); }
+
+  // ---------------------------------------------------------------- 유닛 생성
+  _mkUnit(o) {
+    return Object.assign({
+      id: this.nextId++, team: 0, role: "allied_rifle", kind: "rifle", slot: 0,
+      x: 0, y: 0, homeX: 0, homeY: 0, orderX: 0, orderY: 0,
+      vx: 0, vy: 0, alive: true, hp: 100, maxHp: 100,
+      facing: 0, aimAngle: 0,
+      fireTimer: 0.35 + Math.random() * 0.9, burstLeft: 0, burstGap: 0,
+      muzzleT: 0, hitT: 0, deadAge: 0, moving: false, walkPhase: Math.random() * 3,
+      state: "hold", healTimer: 1.2 + Math.random() * 1.0,
+      barT: 0, selected: false,
+      tint: [1, 1, 1], scale: 1.0, alpha: 1,
+      // 적 AI / 분대 상태
+      ai: null, objId: null, postX: 0, postY: 0, patrol: null, patrolIdx: 0,
+      route: [], assaultId: null, pauseT: 0, stuckT: 0, inJeep: false,
+    }, o);
+  }
+
+  _spawnAllies() {
+    ALLY_SPAWNS.forEach((s, i) => {
+      this.units.push(this._mkUnit({
+        team: 0, role: s.role, kind: s.kind, slot: i,
+        x: s.x, y: s.y, homeX: s.x, homeY: s.y, orderX: s.x, orderY: s.y,
+        hp: 100, maxHp: 100, facing: Math.PI, aimAngle: Math.PI,
+        tint: [1.0, 0.995, 0.96], state: "hold",
+      }));
+    });
+  }
+
+  _spawnAxisDefender(objId, x, y, kind = "rifle", hpBonus = 0) {
+    const isMg = kind === "mg";
+    const hp = (isMg ? 112 : 82) + hpBonus;
+    const u = this._mkUnit({
+      team: 1, role: "enemy_rifle", kind: isMg ? "mg" : "rifle",
+      x, y, homeX: x, homeY: y, orderX: x, orderY: y,
+      hp, maxHp: hp, facing: 0, aimAngle: 0, tint: [0.93, 0.97, 1.0], state: "hold",
+    });
+    u.ai = "defend"; u.objId = objId; u.postX = x; u.postY = y; u.route = [];
+    this.units.push(u);
+    return u;
+  }
+
+  _spawnAxisInitial() {
+    for (const d of AXIS_INITIAL.defenders) this._spawnAxisDefender(d.obj, d.x, d.y, d.kind);
+    for (const p of AXIS_INITIAL.patrols) {
+      p.kinds.forEach((kind, i) => {
+        const idx = (p.start + i) % p.route.length;
+        const [x, y] = p.route[idx];
+        const u = this._spawnAxisDefender("axis", x + (i - 1) * 0.8, y + 0.7, kind);
+        u.ai = "patrol"; u.patrol = p.route; u.patrolIdx = (idx + 1) % p.route.length;
+        u.pauseT = 0.6 + i * 0.7; u.postX = 0; u.postY = 0; u.objId = null;
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- 지형 · 경로 도우미
+  _tileBlocked(x, y, ignoreSandbag = false) {
+    if (inRiver(x, y)) return true;
+    for (const o of OBSTACLES) {
+      const dx = x - o.x, dy = y - o.y;
+      if (dx * dx + dy * dy < o.r * o.r) return true;
+    }
+    if (!ignoreSandbag) {
+      for (const s of this.sandbags) {
+        const dx = x - s.x, dy = y - s.y;
+        if (dx * dx + dy * dy < 0.95 * 0.95) return true;
+      }
+    }
+    return false;
+  }
+
+  blockedAt(x, y, ignoreSandbag = false) {
+    if (Math.abs(x) > WORLD_W / 2 - 0.6 || Math.abs(y) > WORLD_H / 2 - 0.6) return true;
+    return this._tileBlocked(x, y, ignoreSandbag);
+  }
+
+  _segClear(ax, ay, bx, by, ignoreSandbag = false) {
+    const d = hypot(bx - ax, by - ay);
+    const n = Math.max(1, Math.ceil(d / 0.7));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      if (this._tileBlocked(ax + (bx - ax) * t, ay + (by - ay) * t, ignoreSandbag)) return false;
+    }
+    return true;
+  }
+
+  _nearestFree(x, y, maxR = 4, zone = null) {
+    for (let r = 0.9; r <= maxR; r += 0.7) {
+      for (let k = 0; k < 12; k++) {
+        const a = k * Math.PI / 6;
+        const px = clamp(x + Math.cos(a) * r, -WORLD_W / 2 + 1, WORLD_W / 2 - 1);
+        const py = clamp(y + Math.sin(a) * r, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+        if (this.blockedAt(px, py)) continue;
+        if (zone && hypot(px - zone.x, py - zone.y) > zone.r - 0.5) continue;
+        return { x: px, y: py };
+      }
+    }
+    return null;
+  }
+
+  _allyZoneAt(x, y) {
+    for (const o of this.objectives) {
+      if (o.owner !== 0) continue;
+      if (hypot(x - o.x, y - o.y) <= o.r) return o;
+    }
+    return null;
+  }
+
+  _nextFreeSlot() {
+    const used = new Set();
+    for (const u of this.units) if (u.team === 0 && u.alive) used.add(u.slot);
+    for (let i = 0; i < SQUAD_MAX; i++) if (!used.has(i)) return i;
+    return 0;
+  }
+
+  _roadRoute(fromX, fromY, toX, toY) {
+    const OFFROAD = 1.8;   // 들판 직선 주행은 도로보다 불리하게 (가능하면 도로를 따라 주행)
+    const direct = hypot(toX - fromX, toY - fromY);
+    if (direct < 10 && this._segClear(fromX, fromY, toX, toY)) return [[toX, toY]];
+    const N = ROAD.pts.length;
+    const dist = new Array(N).fill(Infinity);
+    const prev = new Array(N).fill(-1);
+    const done = new Array(N).fill(false);
+    for (let i = 0; i < N; i++) {
+      const [px, py] = ROAD.pts[i];
+      if (this._segClear(fromX, fromY, px, py)) dist[i] = hypot(px - fromX, py - fromY) * OFFROAD;
+    }
+    for (let it = 0; it < N; it++) {
+      let u = -1, best = Infinity;
+      for (let i = 0; i < N; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+      if (u < 0) break;
+      done[u] = true;
+      for (const [v, w] of ROAD.adj[u]) {
+        if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+      }
+    }
+    let bestJ = -1, bestCost = Infinity;
+    for (let j = 0; j < N; j++) {
+      if (!Number.isFinite(dist[j])) continue;
+      const [px, py] = ROAD.pts[j];
+      if (!this._segClear(px, py, toX, toY)) continue;
+      const c = dist[j] + hypot(toX - px, toY - py) * OFFROAD;
+      if (c < bestCost) { bestCost = c; bestJ = j; }
+    }
+    if (bestJ < 0) {
+      if (this._segClear(fromX, fromY, toX, toY)) return [[toX, toY]];
+      return [[toX, toY]];
+    }
+    const chain = [];
+    for (let c = bestJ; c >= 0; c = prev[c]) chain.push(ROAD.pts[c]);
+    chain.reverse();
+    while (chain.length && hypot(chain[0][0] - fromX, chain[0][1] - fromY) < 2.5) chain.shift();
+    const out = chain.map((p) => [p[0], p[1]]);
+    if (out.length && hypot(out[out.length - 1][0] - toX, out[out.length - 1][1] - toY) < 2.0) out.pop();
+    out.push([toX, toY]);
+    return out;
+  }
+
+  _moveUnit(u, tx, ty, speed, dt) {
+    const dx = tx - u.x, dy = ty - u.y;
+    const d = hypot(dx, dy);
+    if (d <= 0.12) { u.vx = 0; u.vy = 0; u.moving = false; return true; }
+    const k = Math.min(1, dt * 7);
+    const ease = Math.min(1, d / 0.5 + 0.22);
+    const desVx = (dx / d) * speed * ease, desVy = (dy / d) * speed * ease;
+    u.vx += (desVx - u.vx) * k;
+    u.vy += (desVy - u.vy) * k;
+    const nx = u.x + u.vx * dt, ny = u.y + u.vy * dt;
+    if (!this.blockedAt(nx, ny)) { u.x = nx; u.y = ny; }
+    else if (!this.blockedAt(nx, u.y)) { u.x = nx; u.vy *= 0.4; }
+    else if (!this.blockedAt(u.x, ny)) { u.y = ny; u.vx *= 0.4; }
+    else {
+      u.vx *= 0.3; u.vy *= 0.3;
+      u.stuckT += dt;
+      if (u.stuckT > 0.45) {
+        u.stuckT = 0;
+        // 옆으로 비켜서기
+        const px = -(dy / d), py = dx / d;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        const sx2 = u.x + px * side * 0.9, sy2 = u.y + py * side * 0.9;
+        if (!this.blockedAt(sx2, sy2)) { u.x = sx2; u.y = sy2; }
+      }
+    }
+    u.x = clamp(u.x, -WORLD_W / 2 + 0.6, WORLD_W / 2 - 0.6);
+    u.y = clamp(u.y, -WORLD_H / 2 + 0.6, WORLD_H / 2 - 0.6);
+    u.walkPhase += dt * 3.1;
+    u.moving = true;
+    if (hypot(tx - u.x, ty - u.y) <= 0.14) { u.vx = 0; u.vy = 0; u.moving = false; return true; }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- 명령 함수 (유저 입력 → 여기만)
+  cmdMoveSquad(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    const tx = clamp(x, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
+    const ty = clamp(y, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
+    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep);
+    if (!allies.length) return { ok: false, reason: "no_allies" };
+    allies.sort((a, b) => hypot(a.x - tx, a.y - ty) - hypot(b.x - tx, b.y - ty));
+    allies.forEach((u, k) => {
+      const s = ALLY_SLOTS[k % ALLY_SLOTS.length];
+      u.orderX = clamp(tx + s[0], -WORLD_W / 2 + 1.0, WORLD_W / 2 - 1.0);
+      u.orderY = clamp(ty + s[1], -WORLD_H / 2 + 1.0, WORLD_H / 2 - 1.0);
+      if (this.blockedAt(u.orderX, u.orderY)) {
+        const p = this._nearestFree(u.orderX, u.orderY, 3.5);
+        if (p) { u.orderX = p.x; u.orderY = p.y; }
+      }
+      u.state = "move"; u.moving = true; u.stuckT = 0; u.barT = Math.max(u.barT, 1.4);
+    });
+    this.moveMarker = { x: tx, y: ty, ttl: 1.8, life: 1.8 };
+    this.stats.commands.move++;
+    return { ok: true, x: tx, y: ty, count: allies.length };
+  }
+
+  cmdFocusTarget(enemyId) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    const e = this.units.find((u) => u.id === enemyId && u.team === 1 && u.alive);
+    if (!e) return { ok: false, reason: "not_found" };
+    for (const u of this.units) u.selected = false;
+    this.focusId = e.id;
+    e.selected = true;
+    e.barT = Math.max(e.barT, 3.0);
+    this.stats.commands.focus++;
+    return { ok: true, id: e.id };
+  }
+
+  cmdThrowGrenade(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    if (this.cooldown.grenade > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.grenade };
+    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep);
+    if (!allies.length) return { ok: false, reason: "no_allies" };
+    const tx = clamp(x, -WORLD_W / 2 + 0.5, WORLD_W / 2 - 0.5);
+    const ty = clamp(y, -WORLD_H / 2 + 0.5, WORLD_H / 2 - 0.5);
+    let thrower = allies[0], bd = 1e9;
+    for (const a of allies) { const d = hypot(a.x - tx, a.y - ty); if (d < bd) { bd = d; thrower = a; } }
+    // 사거리 제한(멀리 던지지 않음): 최대 22m — 넘으면 그 방향 22m 지점으로
+    let gx = tx, gy = ty;
+    if (bd > 22) { gx = thrower.x + (tx - thrower.x) / bd * 22; gy = thrower.y + (ty - thrower.y) / bd * 22; }
+    this.cooldown.grenade = GRENADE_CD;
+    this.stats.grenades++;
+    this.stats.commands.grenade++;
+    this.grenades.push({ x: gx, y: gy, t: 0, fuse: GRENADE_FUSE, fromX: thrower.x, fromY: thrower.y, r: 2.7 });
+    this.particles.push(this.mkParticle({
+      kind: "smoke", x: thrower.x, y: thrower.y, z: 1.0, vx: 0, vy: 0, vz: 0.3,
+      s0: 0.12, s1: 0.5, color: [0.60, 0.60, 0.55], a0: 0.26, life: 0.42,
+    }));
+    return { ok: true, x: gx, y: gy, cooldown: GRENADE_CD };
+  }
+
+  cmdCallMortar(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    if (this.cooldown.mortar > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.mortar };
+    const radio = this.hasRadio();
+    const cd = radio ? MORTAR_CD_RADIO : MORTAR_CD;
+    const tx = clamp(x, -WORLD_W / 2 + 0.8, WORLD_W / 2 - 0.8);
+    const ty = clamp(y, -WORLD_H / 2 + 0.8, WORLD_H / 2 - 0.8);
+    this.cooldown.mortar = cd;
+    this.stats.mortars++;
+    this.stats.commands.mortar++;
+    this.mortarCalls.push({
+      x: tx, y: ty, t: 0, warn: MORTAR_WARN, shotsLeft: MORTAR_SHELLS,
+      nextAt: MORTAR_WARN, gap: MORTAR_SHELL_GAP, r: 2.7, radio,
+      offsets: [[0, 0], [0.8, -0.5], [-0.7, 0.55]],
+    });
+    return { ok: true, x: tx, y: ty, cooldown: cd, radio };
+  }
+
+  cmdMedicHeal() {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    const medic = this.units.find((u) => u.team === 0 && u.kind === "medic" && u.alive && !u.inJeep);
+    if (!medic) return { ok: false, reason: "no_medic" };
+    if (this.cooldown.medic > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.medic };
+    const targets = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep && u !== medic
+      && hypot(u.x - medic.x, u.y - medic.y) <= MEDIC_HEAL_RADIUS && u.hp < u.maxHp - 1);
+    if (medic.hp < medic.maxHp - 1) targets.push(medic);
+    if (!targets.length) return { ok: false, reason: "full" };
+    for (const t of targets) {
+      t.hp = Math.min(t.maxHp, t.hp + MEDIC_HEAL_AMOUNT);
+      t.barT = Math.max(t.barT, 2.5);
+    }
+    this.cooldown.medic = MEDIC_HEAL_CD;
+    this.stats.heals++;
+    this.stats.commands.medic++;
+    this.healMarks.push({ x: medic.x, y: medic.y, t: 0, life: 0.6, r: 1.7 });
+    for (const t of targets) this.healMarks.push({ x: t.x, y: t.y, t: 0, life: 0.5, r: 0.8 });
+    for (let i = 0; i < 8; i++) {
+      this.particles.push(this.mkParticle({
+        kind: "dirt", x: medic.x + (Math.random() - 0.5) * 1.2, y: medic.y + (Math.random() - 0.5) * 0.9, z: 0.6,
+        vx: (Math.random() - 0.5) * 0.4, vy: -0.1, vz: 0.5 + Math.random() * 0.5,
+        s0: 0.06, s1: 0.04, color: [0.80, 0.86, 0.74], a0: 0.7, life: 0.5 + Math.random() * 0.3,
+      }));
+    }
+    return { ok: true, healed: targets.length };
+  }
+
+  // 증원: 아군 소유 거점(또는 본진) 반경 안에 새 병력 직접 배치
+  cmdReinforce(kind, x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    const def = REINFORCE[kind];
+    if (!def || kind === "sandbag") return { ok: false, reason: "bad_kind" };
+    const alive = this.alliesAlive();
+    if (alive >= SQUAD_MAX) return { ok: false, reason: "squad_full", max: SQUAD_MAX };
+    if (this.cp < def.cost) return { ok: false, reason: "no_cp", need: def.cost, cp: Math.floor(this.cp) };
+    const zone = this._allyZoneAt(x, y);
+    if (!zone) return { ok: false, reason: "not_in_ally_zone" };
+    let p = { x, y };
+    if (this.blockedAt(p.x, p.y)) {
+      const q = this._nearestFree(p.x, p.y, 4.0, zone);
+      if (!q) return { ok: false, reason: "blocked" };
+      p = q;
+    }
+    this.cp -= def.cost; this.cpSpent += def.cost;
+    const u = this._mkUnit({
+      team: 0, role: def.role, kind: def.kind, slot: this._nextFreeSlot(),
+      x: p.x, y: p.y, homeX: p.x, homeY: p.y, orderX: p.x, orderY: p.y,
+      hp: def.hp, maxHp: def.hp, facing: Math.PI, aimAngle: Math.PI,
+      tint: [1.0, 0.995, 0.96], state: "hold",
+    });
+    this.units.push(u);
+    this.stats.reinforcements++;
+    this.stats.commands.reinforce++;
+    this.healMarks.push({ x: p.x, y: p.y, t: 0, life: 0.6, r: 1.1 });
+    return { ok: true, id: u.id, kind, x: p.x, y: p.y, cp: Math.floor(this.cp), squad: alive + 1 };
+  }
+
+  // 건설: 모래주머니 엄폐물 설치 (아군 거점 내 또는 아군/지프 16m 이내)
+  cmdBuildSandbag(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    const def = REINFORCE.sandbag;
+    if (this.sandbags.length >= SANDBAG_MAX) return { ok: false, reason: "sandbag_full" };
+    if (this.cp < def.cost) return { ok: false, reason: "no_cp", need: def.cost, cp: Math.floor(this.cp) };
+    const tx = clamp(x, -WORLD_W / 2 + 1, WORLD_W / 2 - 1);
+    const ty = clamp(y, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+    const zone = this._allyZoneAt(tx, ty);
+    let near = false;
+    if (!zone) {
+      for (const u of this.units) {
+        if (u.team === 0 && u.alive && !u.inJeep && hypot(u.x - tx, u.y - ty) <= 16) { near = true; break; }
+      }
+      if (!near && hypot(this.jeep.x - tx, this.jeep.y - ty) <= 16) near = true;
+    }
+    if (!zone && !near) return { ok: false, reason: "not_in_ally_zone" };
+    if (this.blockedAt(tx, ty, true)) return { ok: false, reason: "blocked" };
+    for (const s of this.sandbags) if (hypot(s.x - tx, s.y - ty) < 1.9) return { ok: false, reason: "too_close" };
+    this.cp -= def.cost; this.cpSpent += def.cost;
+    this.sandbags.push({ x: tx, y: ty, t: 0 });
+    this.stats.sandbags++;
+    this.stats.commands.sandbag++;
+    return { ok: true, x: tx, y: ty, count: this.sandbags.length, cp: Math.floor(this.cp) };
+  }
+
+  // 지프 자유 주행 (도로 그래프 경로 → 도로/들판 따라 실제 주행)
+  cmdJeepMove(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    const tx = clamp(x, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
+    const ty = clamp(y, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
+    if (inRiver(tx, ty)) return { ok: false, reason: "river" };
+    let gx = tx, gy = ty;
+    if (this.blockedAt(gx, gy)) {
+      const q = this._nearestFree(gx, gy, 4.0);
+      if (!q) return { ok: false, reason: "blocked" };
+      gx = q.x; gy = q.y;
+    }
+    const path = this._roadRoute(this.jeep.x, this.jeep.y, gx, gy);
+    if (!path || !path.length) return { ok: false, reason: "no_route" };
+    this.jeep.path = path;
+    this.jeep.dest = { x: gx, y: gy };
+    this.jeep.moving = true;
+    this.jeep.stuckT = 0;
+    this.stats.jeepDrives++;
+    this.stats.commands.jeep++;
+    return { ok: true, x: gx, y: gy, waypoints: path.length };
+  }
+
+  cmdJeepBoard() {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    const cap = JEEP_CAPACITY - this.jeepBoarded().length;
+    if (cap <= 0) return { ok: false, reason: "full" };
+    const cands = this.units
+      .filter((u) => u.team === 0 && u.alive && !u.inJeep && hypot(u.x - this.jeep.x, u.y - this.jeep.y) <= 7.5)
+      .sort((a, b) => hypot(a.x - this.jeep.x, a.y - this.jeep.y) - hypot(b.x - this.jeep.x, b.y - this.jeep.y))
+      .slice(0, cap);
+    if (!cands.length) return { ok: false, reason: "no_nearby" };
+    for (const u of cands) {
+      u.inJeep = true; u.vx = 0; u.vy = 0; u.moving = false; u.state = "hold";
+      u.barT = Math.max(u.barT, 1.2);
+    }
+    return { ok: true, boarded: cands.length, total: this.jeepBoarded().length };
+  }
+
+  cmdJeepUnboard() {
+    const list = this.jeepBoarded();
+    if (!list.length) return { ok: false, reason: "none" };
+    list.forEach((u, i) => {
+      const ang = this.jeep.heading + Math.PI + (i - (list.length - 1) / 2) * 0.85;
+      let px = clamp(this.jeep.x + Math.cos(ang) * 2.2, -WORLD_W / 2 + 1, WORLD_W / 2 - 1);
+      let py = clamp(this.jeep.y + Math.sin(ang) * 2.2, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+      if (this.blockedAt(px, py)) {
+        const q = this._nearestFree(this.jeep.x, this.jeep.y, 4.5);
+        if (q) { px = q.x; py = q.y; }
+      }
+      u.inJeep = false; u.x = px; u.y = py; u.orderX = px; u.orderY = py;
+      u.state = "hold"; u.moving = false; u.barT = Math.max(u.barT, 1.4);
+    });
+    return { ok: true, unboarded: list.length };
+  }
+
+  pickJeepAt(x, y, radius = 2.4) {
+    const dx = x - this.jeep.x, dy = y - this.jeep.y;
+    return (Math.abs(dx) <= radius + 1.0 && Math.abs(dy) <= radius) ? this.jeep : null;
+  }
+
+  // 네트워크 명령 디스패처 (Durable Objects + WebSocket 교체 대비)
+  applyCommand(cmd) {
+    if (!cmd || typeof cmd !== "object") return { ok: false, reason: "bad_cmd" };
+    switch (cmd.type) {
+      case "move": return this.cmdMoveSquad(cmd.x, cmd.y);
+      case "focus": return this.cmdFocusTarget(cmd.id);
+      case "grenade": return this.cmdThrowGrenade(cmd.x, cmd.y);
+      case "mortar": return this.cmdCallMortar(cmd.x, cmd.y);
+      case "medic": return this.cmdMedicHeal();
+      case "reinforce": return this.cmdReinforce(cmd.kind, cmd.x, cmd.y);
+      case "sandbag": return this.cmdBuildSandbag(cmd.x, cmd.y);
+      case "jeepMove": return this.cmdJeepMove(cmd.x, cmd.y);
+      case "jeepBoard": return this.cmdJeepBoard();
+      case "jeepUnboard": return this.cmdJeepUnboard();
+      default: return { ok: false, reason: "unknown_cmd" };
+    }
+  }
+
+  continuePlay() {
+    if (this.phase !== "victory") return { ok: false, reason: "phase" };
+    this.phase = "play";
+    this.endless = true;
+    this.axisDirector.endlessT = 6;
+    return { ok: true, endless: true };
+  }
+
+  // ---------------------------------------------------------------- 탭 판정 도우미
+  pickEnemyAt(x, y, radius = 1.8) {
+    let best = null, bd = radius;
+    for (const u of this.units) {
+      if (u.team !== 1 || !u.alive) continue;
+      const d = Math.min(hypot(u.x - x, u.y - y), hypot(u.x - x, (u.y - 0.55) - y) + 0.05);
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+
+  _allyCentroid() {
+    let sx = 0, sy = 0, n = 0;
+    for (const u of this.units) {
+      if (u.team === 0 && u.alive && !u.inJeep) { sx += u.x; sy += u.y; n++; }
+    }
+    return n ? { x: sx / n, y: sy / n } : { x: this.jeep.x, y: this.jeep.y };
+  }
+
+  allyCentroid() { return this._allyCentroid(); }
+
+  nearestEnemyPoint() {
+    const c = this._allyCentroid();
+    let best = null, bd = 1e9;
+    for (const u of this.units) {
+      if (u.team !== 1 || !u.alive) continue;
+      const d = hypot(u.x - c.x, u.y - c.y);
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best ? { x: best.x, y: best.y, id: best.id } : null;
+  }
+
+  bestMortarPoint() {
+    const c = this._allyCentroid();
+    let best = null, bestScore = -1e9;
+    for (const u of this.units) {
+      if (u.team !== 1 || !u.alive) continue;
+      let cnt = 0;
+      for (const e of this.units) {
+        if (e.team === 1 && e.alive && hypot(e.x - u.x, e.y - u.y) <= 2.6) cnt++;
+      }
+      const score = cnt * 10 - hypot(u.x - c.x, u.y - c.y) * 0.4;
+      if (score > bestScore) { bestScore = score; best = u; }
+    }
+    return best ? { x: best.x, y: best.y } : null;
+  }
+
+  // ---------------------------------------------------------------- 파티클 / 광원 / 전투
+  mkParticle(o) {
+    return Object.assign({
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0.2, s1: 0.4, ttl: 1, life: 1,
+      color: [0.5, 0.5, 0.5], a0: 0.5, kind: "smoke", grounded: false,
+    }, o, { ttl: o.life || o.ttl || 1 });
+  }
+
+  addLight(o) {
+    this.lights.push(Object.assign(
+      { z: 0.8, radius: 2, color: [1, 0.8, 0.5], intensity: 1, ttl: 0.1, life: 0.1, wet: 1, key: "muzzle" },
+      o, { ttl: o.ttl || o.life || 0.1, life: o.life || o.ttl || 0.1 },
+    ));
+  }
+
+  // 엄폐 판정: 모래주머니 설치물 · 정적 참호/모래주머니 호 · 지프 주변 · 자기 소유 거점 · 과수원 참호
+  _inCover(u) {
+    for (const s of this.sandbags) {
+      if (Math.abs(u.x - s.x) <= 2.6 && Math.abs(u.y - s.y) <= 2.2) return true;
+    }
+    for (const z of COVER_ZONES) {
+      const dx = u.x - z.x, dy = u.y - z.y;
+      if (dx * dx + dy * dy <= z.r * z.r) return true;
+    }
+    if (!u.inJeep && Math.abs(u.x - this.jeep.x) <= 3.2 && Math.abs(u.y - this.jeep.y) <= 2.8) return true;
+    for (const o of this.objectives) {
+      if (o.cover || o.owner === u.team) {
+        const dx = u.x - o.x, dy = u.y - o.y;
+        if (dx * dx + dy * dy <= o.r * o.r) return true;
+      }
+    }
+    return false;
+  }
+
+  fire(u, tgt, pxPerM) {
+    const a = u.aimAngle + (Math.random() - 0.5) * 0.07;
+    const mx = u.x + Math.sin(a) * 0.95, my = u.y - Math.cos(a) * 0.95;
+    u.muzzleT = 0.09;
+    this.stats.shots++;
+    this.addLight({ x: mx, y: my, z: 0.95, radius: 2.5, color: [1.0, 0.78, 0.42], intensity: 0.62, life: 0.06, wet: 1, key: "muzzle" });
+    this.particles.push(this.mkParticle({
+      kind: "smoke", x: mx, y: my, z: 0.95,
+      vx: Math.sin(a) * 0.35, vy: -Math.cos(a) * 0.35, vz: 0.35,
+      s0: 0.16, s1: 0.7, color: [0.60, 0.60, 0.57], a0: 0.30, life: 0.55 + Math.random() * 0.5,
+    }));
+    const sa = Math.random() * Math.PI * 2, sr = Math.random() * 0.45;
+    const tx = tgt.x + Math.cos(sa) * sr, ty = tgt.y + Math.sin(sa) * sr * 0.7;
+    const dist = hypot(tx - mx, ty - my);
+    const pTracer = u.kind === "mg" ? 0.8 : 0.6;
+    if (Math.random() < pTracer) {
+      this.tracers.push({
+        x0: mx, y0: my, x1: tx, y1: ty, t: 0,
+        life: Math.max(0.08, (dist * (pxPerM || 36)) / 900 + 0.05), alpha: 1,
+      });
+    }
+    const ally = u.team === 0;
+    const base = ally
+      ? (u.kind === "mg" ? 0.17 : u.kind === "radio" ? 0.27 : 0.30)
+      : (u.kind === "mg" ? 0.13 : 0.21);
+    const df = clamp(1.15 - dist * 0.05, 0.45, 1.0);
+    const cf = this._inCover(tgt) ? (ally ? 0.60 : 0.80) : 1.0;
+    const mf = (tgt.moving ? 0.8 : 1.0) * (u.moving ? 0.78 : 1.0);
+    const hitP = clamp(base * df * cf * mf, 0.03, 0.9);
+    if (Math.random() < hitP && tgt.alive) {
+      const dmg = ally
+        ? (u.kind === "mg" ? 14 + Math.random() * 10 : u.kind === "radio" ? 17 + Math.random() * 11 : 20 + Math.random() * 14)
+        : (u.kind === "mg" ? 8 + Math.random() * 8 : 11 + Math.random() * 9);
+      tgt.hp -= dmg;
+      tgt.hitT = 0.1;
+      tgt.barT = Math.max(tgt.barT, 1.6);
+      this.stats.hits++;
+      for (let i = 0; i < 3; i++) {
+        this.particles.push(this.mkParticle({
+          kind: "blood", x: tgt.x, y: tgt.y, z: 0.9,
+          vx: (Math.random() - 0.5) * 0.9, vy: (Math.random() - 0.5) * 0.6, vz: 0.6 + Math.random() * 0.8,
+          s0: 0.06, s1: 0.05, color: [0.32, 0.09, 0.08], a0: 0.85, life: 0.28,
+        }));
+      }
+      if (tgt.hp <= 0) this._kill(tgt);
+    } else {
+      const n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        this.particles.push(this.mkParticle({
+          kind: "dirt", x: tx, y: ty, z: 0.02,
+          vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 0.8 - 0.2, vz: 0.7 + Math.random() * 1.1,
+          s0: 0.07, s1: 0.05, color: [0.34, 0.29, 0.22], a0: 0.95, life: 0.3 + Math.random() * 0.25,
+        }));
+      }
+      this.particles.push(this.mkParticle({
+        kind: "smoke", x: tx, y: ty, z: 0.1, vx: 0, vy: 0, vz: 0.25,
+        s0: 0.15, s1: 0.45, color: [0.42, 0.39, 0.33], a0: 0.30, life: 0.5,
+      }));
+    }
+    if (ally) this.trauma = Math.min(1, this.trauma + (u.kind === "mg" ? 0.018 : 0.04));
+  }
+
+  _kill(u) {
+    if (!u.alive) return;
+    u.alive = false; u.hp = 0; u.deadAge = 0; u.moving = false; u.alpha = 1; u.vx = 0; u.vy = 0; u.barT = 0;
+    if (u.selected) u.selected = false;
+    if (this.focusId === u.id) this.focusId = null;
+    if (u.inJeep) u.inJeep = false;
+    if (u.team === 1) {
+      this.kills++; this.stats.kills++; this.score += 100;
+      this.cp += CP_KILL; this.cpEarned += CP_KILL;
+    }
+  }
+
+  explode(x, y, source = "mortar") {
+    this.stats.explosions++;
+    const big = source === "mortar" ? 1.15 : 1.0;
+    this.addLight({ x, y, z: 0.5, radius: 6.0 * big, color: [1.0, 0.60, 0.28], intensity: 0.92, life: 0.42, wet: 1, key: "explosion" });
+    this.trauma = Math.min(1, this.trauma + 0.6);
+    this.decals.push({ x, y, r: 1.5 * big, color: [0.045, 0.04, 0.035], alpha: 0.55, ttl: 18, life: 18 });
+    if (this.decals.length > 24) this.decals.shift();
+    for (let i = 0; i < 16; i++) {
+      const g = 0.20 + Math.random() * 0.14;
+      this.particles.push(this.mkParticle({
+        kind: "smoke", x: x + (Math.random() - 0.5) * 2.0, y: y + (Math.random() - 0.5) * 1.4, z: 0.15 + Math.random() * 0.9,
+        vx: (Math.random() - 0.5) * 1.6, vy: (Math.random() - 0.5) * 1.0 - 0.25, vz: 0.8 + Math.random() * 1.3,
+        s0: 0.32, s1: 1.5 + Math.random() * 1.3, color: [g, g * 0.98, g * 0.94], a0: 0.52, life: 1.5 + Math.random() * 1.5,
+      }));
+    }
+    for (let i = 0; i < 26; i++) {
+      const c = 0.26 + Math.random() * 0.16;
+      this.particles.push(this.mkParticle({
+        kind: "dirt", x: x + (Math.random() - 0.5) * 0.8, y: y + (Math.random() - 0.5) * 0.6, z: 0.05,
+        vx: (Math.random() - 0.5) * 4.4, vy: (Math.random() - 0.5) * 2.8, vz: 1.6 + Math.random() * 2.8,
+        s0: 0.085, s1: 0.07, color: [c, c * 0.85, c * 0.66], a0: 1.0, life: 0.7 + Math.random() * 0.6,
+      }));
+    }
+    for (let i = 0; i < 8; i++) {
+      this.addLight({
+        x: x + (Math.random() - 0.5) * 1.3, y: y + (Math.random() - 0.5) * 0.9, z: 0.3 + Math.random() * 1.0,
+        radius: 0.34, color: [1.0, 0.72, 0.38], intensity: 0.5, life: 0.22 + Math.random() * 0.2, wet: 0,
+      });
+    }
+  }
+
+  _applyBlast(x, y, r, enemyDmg, allyDmg) {
+    for (const u of this.units) {
+      if (!u.alive || u.inJeep) continue;
+      const d = hypot(u.x - x, u.y - y);
+      if (d > r) continue;
+      const f = 1 - 0.6 * (d / r);
+      let dmg;
+      if (u.team === 1) dmg = enemyDmg * f;
+      else if (allyDmg > 0) dmg = allyDmg * f * (this._inCover(u) ? 0.5 : 1);
+      else continue;
+      u.hp -= dmg;
+      u.hitT = 0.14;
+      u.barT = Math.max(u.barT, 1.8);
+      if (u.hp <= 0) this._kill(u);
+    }
+  }
+
+  pickTarget(u) {
+    const rg = rangeOf(u);
+    if (u.team === 0) {
+      if (u.kind === "medic") return null;
+      if (this.focusId) {
+        const f = this.units.find((e) => e.id === this.focusId);
+        if (f && f.alive && hypot(f.x - u.x, f.y - u.y) <= rg) return f;
+      }
+      let best = null, bd = 1e9;
+      for (const e of this.units) {
+        if (e.team === 0 || !e.alive) continue;
+        const d = hypot(e.x - u.x, e.y - u.y);
+        if (d > rg) continue;
+        if (d < bd) { bd = d; best = e; }
+      }
+      return best;
+    }
+    let best = null, bd = 1e9;
+    for (const a of this.units) {
+      if (a.team !== 0 || !a.alive || a.inJeep) continue;
+      let d = hypot(a.x - u.x, a.y - u.y);
+      if (d > rg) continue;
+      if (a.kind === "medic") d -= 0.6;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  _updateShooting(u, tgt, dt, pxPerM) {
+    if (u.kind === "mg") {
+      if (u.burstLeft > 0) {
+        u.burstGap -= dt;
+        if (u.burstGap <= 0 && tgt) { this.fire(u, tgt, pxPerM); u.burstLeft--; u.burstGap = 0.11; }
+      } else {
+        u.fireTimer -= dt;
+        if (u.fireTimer <= 0 && tgt) { u.burstLeft = 6; u.burstGap = 0; u.fireTimer = 2.15 + Math.random() * 0.6; }
+      }
+    } else {
+      u.fireTimer -= dt;
+      if (u.fireTimer <= 0 && tgt) {
+        this.fire(u, tgt, pxPerM);
+        u.fireTimer = u.team === 0
+          ? (u.kind === "radio" ? 1.30 + Math.random() * 0.8 : 0.95 + Math.random() * 0.7)
+          : 1.25 + Math.random() * 0.85;
+      }
+    }
+  }
+
+  _updateAlly(u, dt, pxPerM) {
+    if (u.inJeep) { u.moving = false; u.vx = 0; u.vy = 0; return; }
+    // 1) 이동 명령
+    if (u.state === "move") {
+      const sp = u.kind === "mg" ? 2.05 : 2.45;
+      const arrived = this._moveUnit(u, u.orderX, u.orderY, sp, dt);
+      if (arrived) { u.x = u.orderX; u.y = u.orderY; u.vx = 0; u.vy = 0; u.moving = false; u.state = "hold"; }
+    } else {
+      u.moving = false;
+      u.vx *= 0.75; u.vy *= 0.75;
+    }
+    // 2) 본진 회복 보급 (아군이 본진 소유 시 반경 내 초당 회복)
+    const hq = this.objectives[0];
+    if (hq.owner === 0 && u.hp < u.maxHp && hypot(u.x - hq.x, u.y - hq.y) <= hq.r) {
+      u.hp = Math.min(u.maxHp, u.hp + HQ_HEAL_RATE * dt);
+    }
+    // 3) 조준 대상
+    const tgt = this.pickTarget(u);
+    if (tgt) {
+      u.aimAngle = Math.atan2(tgt.x - u.x, -(tgt.y - u.y));
+      u.facing = u.aimAngle;
+    }
+    // 4) 의무병: 사격 없음 — 주변 6m 아군 자동 회복
+    if (u.kind === "medic") {
+      u.healTimer -= dt;
+      if (u.healTimer <= 0) {
+        u.healTimer = 3.0 + Math.random() * 1.2;
+        let worst = null;
+        for (const a of this.units) {
+          if (a.team !== 0 || !a.alive || a.inJeep) continue;
+          if (hypot(a.x - u.x, a.y - u.y) > 6.0) continue;
+          if (a.hp < a.maxHp - 6 && (!worst || a.hp / a.maxHp < worst.hp / worst.maxHp)) worst = a;
+        }
+        if (worst) {
+          worst.hp = Math.min(worst.maxHp, worst.hp + 7);
+          worst.barT = Math.max(worst.barT, 1.4);
+          this.stats.heals++;
+          this.healMarks.push({ x: worst.x, y: worst.y, t: 0, life: 0.45, r: 0.75 });
+          for (let i = 0; i < 3; i++) {
+            this.particles.push(this.mkParticle({
+              kind: "dirt", x: worst.x + (Math.random() - 0.5) * 0.3, y: worst.y, z: 1.2,
+              vx: (Math.random() - 0.5) * 0.3, vy: 0, vz: 0.4 + Math.random() * 0.4,
+              s0: 0.06, s1: 0.04, color: [0.78, 0.82, 0.74], a0: 0.7, life: 0.5,
+            }));
+          }
+        }
+      }
+      return;
+    }
+    // 5) 사격
+    this._updateShooting(u, tgt, dt, pxPerM);
+  }
+
+  _startAssault(u, objId) {
+    const o = this.getObjective(objId);
+    if (!o) return;
+    u.ai = "assault"; u.assaultId = objId;
+    u.route = this._roadRoute(u.x, u.y, o.x, o.y);
+    u.stuckT = 0;
+  }
+
+  _updateEnemy(u, dt, pxPerM) {
+    if (u.pauseT > 0) u.pauseT -= dt;
+    const tgt = this.pickTarget(u);
+    if (tgt) {
+      u.aimAngle = Math.atan2(tgt.x - u.x, -(tgt.y - u.y));
+      u.facing = u.aimAngle;
+    }
+    if (u.ai === "defend") {
+      const o = this.getObjective(u.objId);
+      if (o && o.owner === 0) {
+        // 수비하던 거점을 빼앗기면 즉시 역습 (재점령)
+        this._startAssault(u, o.id);
+      } else {
+        const d = hypot(u.postX - u.x, u.postY - u.y);
+        if (d > 0.8) this._moveUnit(u, u.postX, u.postY, 2.1, dt);
+        else { u.moving = false; u.vx *= 0.7; u.vy *= 0.7; }
+      }
+    } else if (u.ai === "patrol") {
+      if (u.pauseT <= 0) {
+        const [tx, ty] = u.patrol[u.patrolIdx];
+        if (hypot(tx - u.x, ty - u.y) < 1.4) {
+          u.patrolIdx = (u.patrolIdx + 1) % u.patrol.length;
+          u.pauseT = 0.8 + Math.random() * 0.9;
+          u.moving = false;
+        } else {
+          this._moveUnit(u, tx, ty, 2.0, dt);
+        }
+      } else { u.moving = false; u.vx *= 0.7; u.vy *= 0.7; }
+    } else if (u.ai === "assault") {
+      const o = this.getObjective(u.assaultId);
+      if (!o) { u.ai = "defend"; u.objId = "axis"; u.postX = u.x; u.postY = u.y; }
+      else if (u.route && u.route.length) {
+        const [tx, ty] = u.route[0];
+        if (hypot(tx - u.x, ty - u.y) < 2.0) u.route.shift();
+        else this._moveUnit(u, tx, ty, 2.3, dt);
+      } else if (hypot(o.x - u.x, o.y - u.y) <= o.r * 0.78) {
+        u.ai = "defend"; u.objId = o.id; u.postX = u.x; u.postY = u.y;
+        u.moving = false; u.vx = 0; u.vy = 0;
+      } else {
+        this._moveUnit(u, o.x, o.y, 2.3, dt);
+      }
+    }
+    this._updateShooting(u, tgt, dt, pxPerM);
+  }
+
+  // ---------------------------------------------------------------- 거점 점령 (자유 순서)
+  _updateObjectives(dt) {
+    for (const o of this.objectives) {
+      let a = 0, e = 0;
+      for (const u of this.units) {
+        if (!u.alive || u.inJeep) continue;
+        const dx = u.x - o.x, dy = u.y - o.y;
+        if (dx * dx + dy * dy <= o.r * o.r) { if (u.team === 0) a++; else e++; }
+      }
+      o.alliesInside = a; o.enemiesInside = e;
+      const prevOwner = o.owner;
+      let moving = 0;
+      if (a > e && o.claim < 100) { o.claim = Math.min(100, o.claim + dt * (6.0 + 2.5 * (a - e))); moving = 1; }
+      else if (e > a && o.claim > -100) { o.claim = Math.max(-100, o.claim - dt * (6.0 + 2.5 * (e - a))); moving = -1; }
+      o.owner = claimOwner(o.claim);
+      if (o.captureFlash > 0) o.captureFlash = Math.max(0, o.captureFlash - dt);
+      if (o.owner !== prevOwner) this._onOwnerChange(o, prevOwner);
+      // 적 소유 거점을 잠식하기 시작하면 적이 지원/반격 웨이브를 보낸다
+      if (moving > 0 && prevOwner === 1 && o.claim < 74 && this.time - o.lastReactT > 26) {
+        o.lastReactT = this.time;
+        this._scheduleAxisWave(o.id, 7, 4 + Math.min(2, Math.floor((100 - o.claim) / 35)), "contest");
+      }
+    }
+  }
+
+  _onOwnerChange(o, prevOwner) {
+    if (o.owner === 0) {
+      // 아군 점령
+      this.stats.captures++;
+      this.score += 300;
+      this.cp += CP_CAPTURE; this.cpEarned += CP_CAPTURE;
+      o.captureFlash = 1.6;
+      if (o.id === "axis") {
+        if (this.phase === "play") { this.phase = "victory"; this.focusId = null; }
+        return;
+      }
+      if (this.phase === "play") {
+        const n = 4 + Math.min(3, this.stats.captures - 1);
+        // 가까운 적 소유 거점(사령부/다리 등)에서 지원 병력이 이동해 재점령 시도
+        this._scheduleAxisWave(o.id, 8, n, "retake");
+      }
+    } else if (o.owner === 1) {
+      this.stats.axisCaptures++;
+      o.captureFlash = 1.6;
+      if (o.id === "hq" && this.phase === "play") {
+        this.phase = "defeat"; this.defeatReason = "hq"; this.focusId = null;
+      }
+    }
+  }
+
+  _scheduleAxisWave(targetId, delay, count, reason) {
+    const pending = this.axisDirector.waves.filter((w) => w.targetId === targetId).length;
+    if (pending >= 2) return;
+    this.axisDirector.waves.push({ t: this.time + delay, targetId, count, reason });
+  }
+
+  _spawnAxisWave(targetId, count) {
+    const target = this.getObjective(targetId);
+    if (!target) return;
+    // 출발지: 목표에서 가장 가까운 적 소유 거점 (없으면 가장자리 출현점)
+    let origin = null, bd = 1e9;
+    for (const o of this.objectives) {
+      if (o.owner === 1) {
+        const d = hypot(o.x - target.x, o.y - target.y);
+        if (d < bd) { bd = d; origin = o; }
+      }
+    }
+    for (let k = 0; k < count; k++) {
+      let sx, sy;
+      if (origin) {
+        const ang = Math.random() * Math.PI * 2, rr = 2.5 + Math.random() * 4.5;
+        sx = origin.x + Math.cos(ang) * rr; sy = origin.y + Math.sin(ang) * rr;
+        if (this.blockedAt(sx, sy)) {
+          const q = this._nearestFree(origin.x, origin.y, 9);
+          if (q) { sx = q.x; sy = q.y; } else { const e = AXIS_EDGE_SPAWNS[k % AXIS_EDGE_SPAWNS.length]; sx = e.x; sy = e.y; }
+        }
+      } else {
+        const e = AXIS_EDGE_SPAWNS[k % AXIS_EDGE_SPAWNS.length];
+        sx = e.x + (Math.random() - 0.5) * 2; sy = e.y + (Math.random() - 0.5) * 2;
+        if (this.blockedAt(sx, sy)) { sx = e.x; sy = e.y; }
+      }
+      const kind = (k === 0 && Math.random() < 0.5) ? "mg" : "rifle";
+      const u = this._spawnAxisDefender(targetId, sx, sy, kind, this.endless ? 10 : 0);
+      this._startAssault(u, targetId);
+    }
+  }
+
+  _updateAxisDirector(dt) {
+    const D = this.axisDirector;
+    const aliveAxis = this.units.filter((u) => u.team === 1 && u.alive).length;
+    for (let i = D.waves.length - 1; i >= 0; i--) {
+      const w = D.waves[i];
+      if (this.time >= w.t) {
+        D.waves.splice(i, 1);
+        this._spawnAxisWave(w.targetId, w.count);
+        this.stats.axisWaves++;
+      }
+    }
+    if (this.phase !== "play") return;
+    // 주기적 사령부 수비대 보강
+    D.nextReinforce -= dt;
+    if (D.nextReinforce <= 0) {
+      D.nextReinforce = this.endless ? 16 : 30;
+      if (aliveAxis < 30) {
+        const n = this.endless ? 3 : 2;
+        const hq = this.getObjective("axis");
+        for (let k = 0; k < n; k++) {
+          let sx = hq.x + (Math.random() - 0.5) * 8, sy = hq.y + (Math.random() - 0.5) * 6;
+          const q = this._nearestFree(hq.x, hq.y, 9);
+          if (q) { sx = q.x + (Math.random() - 0.5) * 2; sy = q.y + (Math.random() - 0.5) * 2; }
+          if (this.blockedAt(sx, sy)) { sx = q ? q.x : hq.x; sy = q ? q.y : hq.y; }
+          this._spawnAxisDefender("axis", sx, sy, Math.random() < 0.25 ? "mg" : "rifle", this.endless ? 10 : 0);
+        }
+      }
+    }
+    if (this.endless) {
+      D.endlessT -= dt;
+      if (D.endlessT <= 0 && aliveAxis < 32) {
+        D.endlessT = 14;
+        const targets = this.objectives.filter((o) => o.owner === 0 && o.id !== "axis");
+        if (targets.length) {
+          const t = targets[Math.floor(Math.random() * targets.length)];
+          this._scheduleAxisWave(t.id, 3, 5, "endless");
+        }
+      }
+    } else {
+      // 느슨한 정찰 압박
+      D.nextProbe -= dt;
+      if (D.nextProbe <= 0) {
+        D.nextProbe = 42;
+        const allyOwned = this.objectives.filter((o) => o.owner === 0 && o.id !== "hq");
+        if (allyOwned.length && aliveAxis < 28) {
+          const t = allyOwned[Math.floor(Math.random() * allyOwned.length)];
+          this._scheduleAxisWave(t.id, 4, 3, "probe");
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 지프 주행
+  _updateJeep(dt) {
+    const j = this.jeep;
+    if (!j.moving || !j.path.length) {
+      j.speed = Math.max(0, j.speed - 14 * dt);
+      return;
+    }
+    const [tx, ty] = j.path[0];
+    const dx = tx - j.x, dy = ty - j.y, d = hypot(dx, dy);
+    const isLast = j.path.length === 1;
+    if (d < (isLast ? 0.9 : 2.0)) {
+      j.path.shift();
+      if (!j.path.length) {
+        j.moving = false; j.speed = 0; j.dest = null;
+        if (this.jeepBoarded().length) this.cmdJeepUnboard();
+        return;
+      }
+      return;
+    }
+    const want = Math.atan2(dy, dx);
+    let dh = want - j.heading;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    j.heading += clamp(dh, -JEEP_TURN * dt, JEEP_TURN * dt);
+    const align = Math.max(0.25, Math.cos(clamp(dh, -1.2, 1.2)));
+    const targetSpeed = JEEP_SPEED * align;
+    j.speed += clamp(targetSpeed - j.speed, -18 * dt, 10 * dt);
+    const step = j.speed * dt;
+    const nx = j.x + Math.cos(j.heading) * step, ny = j.y + Math.sin(j.heading) * step;
+    if (this.blockedAt(nx, ny)) {
+      j.speed *= 0.35;
+      j.stuckT += dt;
+      if (j.stuckT > 0.5) {
+        j.stuckT = 0;
+        const dest = j.dest || { x: tx, y: ty };
+        const p = this._roadRoute(j.x, j.y, dest.x, dest.y);
+        if (p && p.length) j.path = p;
+      }
+      return;
+    }
+    j.stuckT = 0;
+    j.x = nx; j.y = ny;
+    this.stats.jeepDistance += step;
+    j.dustT -= dt;
+    if (j.dustT <= 0) {
+      j.dustT = 0.07;
+      const bx = j.x - Math.cos(j.heading) * 1.8, by = j.y - Math.sin(j.heading) * 1.8;
+      this.particles.push(this.mkParticle({
+        kind: "smoke", x: bx + (Math.random() - 0.5) * 0.6, y: by + (Math.random() - 0.5) * 0.6, z: 0.15,
+        vx: -Math.cos(j.heading) * 0.5 + (Math.random() - 0.5) * 0.4, vy: -Math.sin(j.heading) * 0.5 + (Math.random() - 0.5) * 0.4,
+        vz: 0.35 + Math.random() * 0.3, s0: 0.28, s1: 0.85, color: [0.46, 0.42, 0.34], a0: 0.28, life: 0.75 + Math.random() * 0.5,
+      }));
+    }
+  }
+
+  // ---------------------------------------------------------------- 프레임 갱신
+  update(dt, pxPerM) {
+    dt = Math.min(0.05, Math.max(0, dt));
+    this.time += dt;
+    this.trauma = Math.max(0, this.trauma - 1.4 * dt);
+
+    if (this.phase === "play") {
+      for (const k of Object.keys(this.cooldown)) {
+        if (this.cooldown[k] > 0) this.cooldown[k] = Math.max(0, this.cooldown[k] - dt);
+      }
+      this.cp += this.cpRate() * dt;
+      if (this.cp > 999) this.cp = 999;
+    }
+    if (this.moveMarker) { this.moveMarker.ttl -= dt; if (this.moveMarker.ttl <= 0) this.moveMarker = null; }
+    for (let i = this.healMarks.length - 1; i >= 0; i--) {
+      const h = this.healMarks[i]; h.t += dt; if (h.t >= h.life) this.healMarks.splice(i, 1);
+    }
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      if (this.time >= this.events[i].t) { const ev = this.events[i]; this.events.splice(i, 1); ev.fn(); }
+    }
+
+    // 수류탄
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const g = this.grenades[i];
+      g.t += dt;
+      if (g.t >= g.fuse) {
+        this.grenades.splice(i, 1);
+        this.explode(g.x, g.y, "grenade");
+        this._applyBlast(g.x, g.y, 2.7, 85, 22);
+      }
+    }
+    // 박격포
+    for (let i = this.mortarCalls.length - 1; i >= 0; i--) {
+      const c = this.mortarCalls[i];
+      c.t += dt;
+      while (c.shotsLeft > 0 && c.t >= c.nextAt) {
+        const k = MORTAR_SHELLS - c.shotsLeft;
+        const off = c.offsets[k] || [0, 0];
+        const jx = (Math.random() - 0.5) * 0.22, jy = (Math.random() - 0.5) * 0.22;
+        const hx = c.x + off[0] + jx, hy = c.y + off[1] + jy;
+        this.explode(hx, hy, "mortar");
+        this._applyBlast(hx, hy, 2.8, 95, 26);
+        c.shotsLeft--;
+        c.nextAt += c.gap;
+      }
+      if (c.shotsLeft === 0 && c.t >= c.nextAt + 0.15) this.mortarCalls.splice(i, 1);
+    }
+
+    this._updateJeep(dt);
+    // 탑승자는 지프 이동 뒤 현재 위치에 정확히 동기화
+    for (const u of this.units) {
+      if (u.team === 0 && u.alive && u.inJeep) { u.x = this.jeep.x; u.y = this.jeep.y; u.moving = false; u.vx = 0; u.vy = 0; }
+    }
+
+    // 유닛
+    let alive0 = 0, alive1 = 0;
+    for (const u of this.units) {
+      if (u.muzzleT > 0) u.muzzleT = Math.max(0, u.muzzleT - dt);
+      if (u.hitT > 0) u.hitT = Math.max(0, u.hitT - dt);
+      if (u.barT > 0) u.barT = Math.max(0, u.barT - dt);
+      if (!u.alive) {
+        u.deadAge += dt;
+        u.alpha = u.deadAge > 14 ? Math.max(0, 1 - (u.deadAge - 14) / 4) : 1;
+        continue;
+      }
+      if (u.team === 0) alive0++; else alive1++;
+      if (this.phase !== "play") { u.moving = false; continue; }
+      if (u.team === 0) this._updateAlly(u, dt, pxPerM);
+      else this._updateEnemy(u, dt, pxPerM);
+    }
+
+    if (this.phase === "play") {
+      this._updateObjectives(dt);
+      this._updateAxisDirector(dt);
+      if (this.phase === "play" && alive0 === 0) {
+        this.phase = "defeat"; this.defeatReason = "wipe"; this.focusId = null;
+      }
+    }
+
+    // 파티클
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.ttl -= dt;
+      if (p.ttl <= 0) { this.particles.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += (p.vz || 0) * dt;
+      if (p.kind === "dirt" || p.kind === "blood") {
+        p.vz -= 6.5 * dt;
+        if (p.z < 0) { p.z = 0; p.vx *= 0.25; p.vy *= 0.25; p.vz = 0; }
+      } else if (p.kind === "smoke") {
+        p.vx *= (1 - 1.1 * dt); p.vy *= (1 - 1.1 * dt);
+      }
+    }
+    if (this.particles.length > 360) this.particles.splice(0, this.particles.length - 360);
+
+    for (let i = this.lights.length - 1; i >= 0; i--) { this.lights[i].ttl -= dt; if (this.lights[i].ttl <= 0) this.lights.splice(i, 1); }
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const tr = this.tracers[i];
+      tr.t += dt;
+      if (tr.t >= tr.life) this.tracers.splice(i, 1);
+    }
+    for (let i = this.decals.length - 1; i >= 0; i--) { this.decals[i].ttl -= dt; if (this.decals[i].ttl <= 0) this.decals.splice(i, 1); }
+  }
+
+  // ---------------------------------------------------------------- 렌더러 전달용 마커
+  getMarkers() {
+    const m = [];
+    for (const o of this.objectives) {
+      const v = Math.abs(o.claim) / 100;
+      const col = o.owner === 0 ? [0.60, 0.80, 0.38] : o.owner === 1 ? [0.88, 0.35, 0.26] : [0.78, 0.78, 0.72];
+      m.push({
+        kind: "objective", id: o.id, x: o.x, y: o.y, r: o.r, v, owner: o.owner, color: col,
+        pulse: 0.5 + 0.5 * Math.sin(this.time * 3.2 + o.x * 0.3), flash: o.captureFlash, contested: o.alliesInside > 0 && o.enemiesInside > 0,
+      });
+    }
+    if (this.moveMarker) {
+      m.push({ kind: "move", x: this.moveMarker.x, y: this.moveMarker.y, ttl: this.moveMarker.ttl, life: this.moveMarker.life });
+    }
+    if (this.jeep.moving && this.jeep.dest) {
+      m.push({ kind: "jeepDest", x: this.jeep.dest.x, y: this.jeep.dest.y });
+    }
+    for (const g of this.grenades) {
+      const p = Math.min(1, g.t / 0.42);
+      if (p < 1) {
+        m.push({
+          kind: "grenadeDot", x: g.fromX + (g.x - g.fromX) * p, y: g.fromY + (g.y - g.fromY) * p,
+          z: Math.sin(p * Math.PI) * 1.5,
+        });
+      }
+      m.push({ kind: "grenade", x: g.x, y: g.y, r: g.r, t: g.t, ttl: g.fuse - g.t, life: g.fuse });
+    }
+    for (const c of this.mortarCalls) {
+      m.push({ kind: "mortarWarn", x: c.x, y: c.y, r: c.r, t: c.t, ttl: Math.max(0, c.warn - c.t), life: c.warn, active: c.t < c.warn });
+    }
+    for (const h of this.healMarks) {
+      m.push({ kind: "heal", x: h.x, y: h.y, r: h.r, ttl: h.life - h.t, life: h.life });
+    }
+    return m;
+  }
+
+  counts() {
+    let a = 0, e = 0;
+    for (const u of this.units) { if (u.alive) { if (u.team === 0) a++; else e++; } }
+    return {
+      alliesAlive: a, squadMax: SQUAD_MAX, enemiesAlive: e,
+      sandbags: this.sandbags.length, boarded: this.jeepBoarded().length,
+      ownedAlly: this.objectives.filter((o) => o.owner === 0).length,
+      ownedAxis: this.objectives.filter((o) => o.owner === 1).length,
+      cp: Math.floor(this.cp), cpRate: this.cpRate(), score: this.score, kills: this.kills,
+      phase: this.phase, endless: this.endless,
+    };
+  }
+}
