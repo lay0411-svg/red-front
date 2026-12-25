@@ -14,7 +14,7 @@ export const AUDIO_RANGE_M = 25;
 export const LIMITER = { threshold: -18, knee: 12, ratio: 12, attack: 0.003, release: 0.18 };
 export const SOUND_KINDS = [
   "rifle", "kar98", "mg", "grenade", "mortarWhistle", "mortarBoom",
-  "jeep", "rain", "wind", "capture", "reinforce", "ricochet", "thud",
+  "jeep", "rain", "wind", "capture", "reinforce", "ricochet", "thud", "flare", "airstrike",
 ];
 export const SAMPLE_FILES = [
   "gun_rifle_1", "gun_rifle_2", "gun_sniper_1", "gun_mg_1", "gun_mg_2",
@@ -32,7 +32,8 @@ const SAMPLE_MAP = {
 };
 const CATEGORY = {
   rifle: "gun", kar98: "gun", mg: "mg", grenade: "explosion", mortarBoom: "explosion", mortarWhistle: "explosion",
-  ricochet: "sfx", thud: "sfx", capture: "sfx", reinforce: "sfx",
+  airstrike: "explosion",
+  ricochet: "sfx", thud: "sfx", capture: "sfx", reinforce: "sfx", flare: "sfx",
 };
 const NO_DIST = new Set(["capture", "reinforce"]);
 
@@ -267,6 +268,15 @@ export class AudioEngine {
         main = this._toneLayer(out, t, "square", 520, 520, 0.045, 0.12, 0.002, 0.045);
         this._toneLayer(out, t + 0.05, "square", 780, 780, 0.06, 0.1, 0.002, 0.055);
         dur = 0.13; break;
+      case "flare": // 조명탄: 상승하는 밝은 삑- + 바람 하스
+        main = this._toneLayer(out, t, "triangle", 720, 1750, 0.55, 0.22, 0.03, 0.55);
+        this._noiseLayer(out, t, 0.7, "bandpass", 2400, 2.0, 0.12, 0.05, 0.65, 1400);
+        dur = 0.75; break;
+      case "airstrike": // 전투기 근접: 저음 프로펠러 통과 + 공기 찢김
+        main = this._noiseLayer(out, t, 1.5, "bandpass", 1500, 0.8, 0.7, 0.25, 1.3, 260);
+        this._toneLayer(out, t, "sawtooth", 95, 45, 1.3, 0.45, 0.2, 1.2);
+        this._toneLayer(out, t + 0.1, "sine", 60, 34, 0.4, 0.35, 0.05, 0.35);
+        dur = 1.55; break;
       default:
         main = this._noiseLayer(out, t, 0.15, "bandpass", 1200, 0.8, 0.4, 0.002, 0.14);
     }

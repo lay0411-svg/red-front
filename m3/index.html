@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b0d0f">
-<title>붉은 전선 M4-A · 대형 오픈맵 전술 (120m · 5거점 자유 점령 · 사운드·AI·리스폰)</title>
+<title>붉은 전선 M4-B · 100 대 100 대형 전장 (160m · 5거점 · v14-B3 이식)</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -66,6 +66,8 @@
   .chip.hq.ally { box-shadow: 0 0 6px rgba(168, 208, 122, 0.25); }
   #perfRow { margin-top: 3px; font: 600 9px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfc8b3; opacity: 0.86; text-shadow: 0 1px 2px #000; white-space: nowrap; }
   #respawnLine { margin-top: 3px; font-size: 9px; font-weight: 800; color: #ffd98a; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #staminaLine { margin-top: 2px; font-size: 9px; font-weight: 800; color: #b9d7e8; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #staminaLine.exhausted { color: #ff9a6a; }
   #respawnTags { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
   .rtag {
     position: absolute; transform: translate(-50%, -100%); padding: 1px 4px; border-radius: 4px;
@@ -102,23 +104,24 @@
 
   /* ---------- 조준/안내 배너 · 지프 바 ---------- */
   #aimBanner {
-    display: none; position: fixed; left: 0; right: 0; top: calc(158px + var(--safe-t)); z-index: 6;
+    display: none; position: fixed; left: 0; right: 0; top: calc(176px + var(--safe-t)); z-index: 6;
     padding: 0 10px; font-size: 10.5px; font-weight: 800; color: #ffe2b4;
     text-shadow: 0 1px 3px #000; text-align: center; pointer-events: none;
   }
   #aimBanner.show { display: block; }
   #jeepBar {
-    position: fixed; left: 0; right: 0; bottom: calc(98px + var(--safe-b)); z-index: 6;
+    position: fixed; left: 0; right: 0; bottom: calc(128px + var(--safe-b)); z-index: 6;
     display: flex; justify-content: center; align-items: center; gap: 5px;
     font-size: 10px; font-weight: 800; color: #ffe6bc; text-shadow: 0 1px 2px #000;
   }
   #jeepBar[hidden] { display: none; }
   #jeepBar button {
-    min-height: 28px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line);
-    background: rgba(20, 22, 20, 0.86); color: var(--ink); font-family: inherit; font-size: 10.5px; font-weight: 800;
+    min-height: 32px; min-width: 44px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line);
+    background: rgba(20, 22, 20, 0.9); color: var(--ink); font-family: inherit; font-size: 10.5px; font-weight: 800;
     cursor: pointer; touch-action: manipulation;
   }
   #jeepBar button:active { transform: translateY(1px); }
+  #jeepInfo { white-space: nowrap; }
 
   /* ---------- 하단: 행동 버튼 5개 ---------- */
   #bottom {
@@ -129,12 +132,24 @@
   }
   #actionRow { display: flex; gap: 4px; pointer-events: auto; }
   #actionRow button {
-    flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 2px; border-radius: 7px; border: 1px solid var(--line);
+    flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 2px; border-radius: 7px; border: 1px solid var(--line);
+    background: linear-gradient(rgba(30, 32, 28, 0.88), rgba(16, 18, 16, 0.88)); color: var(--ink);
+    font-family: inherit; font-size: 9.5px; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap;
+    touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    transition: background 0.12s, border-color 0.12s, transform 0.06s, opacity 0.12s;
+  }
+  #row2 { display: flex; gap: 4px; pointer-events: auto; }
+  #row2 button {
+    flex: 1 1 0; min-width: 0; min-height: 38px; padding: 0 2px; border-radius: 7px; border: 1px solid var(--line);
     background: linear-gradient(rgba(30, 32, 28, 0.88), rgba(16, 18, 16, 0.88)); color: var(--ink);
     font-family: inherit; font-size: 11px; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap;
     touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
     transition: background 0.12s, border-color 0.12s, transform 0.06s, opacity 0.12s;
   }
+  #row2 button.armed {
+    background: linear-gradient(#7c4a1e, #4a2a12); border-color: #e8a04e; color: #fff0d2;
+  }
+  #row2 button.cooling { opacity: 0.55; }
   #actionRow button:active { transform: translateY(1px); }
   #actionRow button.armed {
     background: linear-gradient(#7c4a1e, #4a2a12); border-color: #e8a04e; color: #fff0d2;
@@ -176,6 +191,39 @@
   #drawerNote .noteLine { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #drawerNote .noteLine + .noteLine { margin-top: 1px; }
   #drawerNote .noteHi { color: #ffd98a; font-weight: 800; }
+
+  /* ---------- 개인 상점 시트 (z-index 9 — 증원 드로어 8 · 출격 배너 6 · 하단 바 5 와 안 겹침) ---------- */
+  #shop {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9;
+    background: rgba(11, 13, 12, 0.97); border-top: 2px solid #d8b24a;
+    padding: 8px 8px calc(10px + var(--safe-b));
+    box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.5);
+  }
+  #shop[hidden] { display: none; }
+  #shopHead { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: #f3ead2; }
+  #shopBadge {
+    padding: 1px 5px; border-radius: 4px; font-size: 8.5px; font-weight: 800; letter-spacing: -0.02em;
+    color: #ffe3a6; border: 1px solid rgba(216, 178, 74, 0.7); background: rgba(44, 36, 18, 0.72); white-space: nowrap;
+  }
+  #shopMoney { margin-left: auto; font-size: 11px; color: #ffd85e; font-weight: 800; }
+  #shopClose {
+    min-height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line);
+    background: rgba(26, 28, 26, 0.9); color: var(--ink); font-family: inherit; font-size: 10px; font-weight: 800; cursor: pointer;
+  }
+  #shopGrid { margin-top: 7px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  #shopGrid button {
+    min-height: 50px; padding: 4px 2px; border-radius: 7px; border: 1px solid rgba(216, 178, 74, 0.45);
+    background: linear-gradient(rgba(34, 32, 24, 0.94), rgba(18, 17, 13, 0.94)); color: var(--ink);
+    font-family: inherit; font-size: 10.5px; font-weight: 800; letter-spacing: -0.04em;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px;
+    cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  #shopGrid button small { font-size: 7.5px; font-weight: 700; color: #c8b98e; letter-spacing: -0.02em; }
+  #shopGrid button:active { transform: translateY(1px); }
+  #shopGrid button.disabled { opacity: 0.4; }
+  #shopNote { margin-top: 6px; font-size: 8px; line-height: 1.4; color: #a8a294; text-align: center; letter-spacing: -0.02em; }
+  #shopNote .noteLine { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shopNote .noteHi { color: #ffd85e; font-weight: 800; }
 
   /* ---------- 확대 미니맵 ---------- */
   #miniBigWrap {
@@ -219,10 +267,11 @@
 
 <div id="topbar">
   <div id="leftCol">
-    <div id="titleRow"><div id="title">붉은 전선 <span>M4-A · 사운드·AI·리스폰</span></div></div>
+    <div id="titleRow"><div id="title">붉은 전선 <span>M4-B · 100 대 100</span></div></div>
     <div id="badge" title="M2.5 AI 실사 스프라이트 그대로 재사용 · Blender 최종 교체 전">AI 실사 스프라이트 · Blender 최종 교체 전</div>
-    <div id="gameLine">CP 60 · 분대 5/12 · 처치 0 · 점수 0</div>
-    <div id="respawnLine">새 병사 2 CP · 리스폰 0</div>
+    <div id="gameLine">🏛 CP 60 · 👛 $200 · 분대 12/12</div>
+    <div id="respawnLine">아군 100 · 적 100 · 새 병사 2 CP</div>
+    <div id="staminaLine">스태미나 100% · 리스폰 0</div>
     <div id="objChips"></div>
     <div id="perfRow">FPS -- · zoom 1.60×</div>
   </div>
@@ -249,7 +298,7 @@
 <div id="respawnTags" aria-hidden="true"></div>
 
 <div id="jeepBar" hidden>
-  <span id="jeepInfo">지프 · 탑승 0/4</span>
+  <span id="jeepInfo">지프 · 탑승 0/5 · HP 300 · 기총 200</span>
   <button type="button" id="btnBoard">탑승</button>
   <button type="button" id="btnUnboard">하차</button>
   <button type="button" id="btnJeepExit">취소</button>
@@ -259,11 +308,16 @@
   <div id="actionRow">
     <button type="button" id="btnGrenade">수류탄</button>
     <button type="button" id="btnMortar">박격포 9s</button>
+    <button type="button" id="btnFlare">조명탄 20s</button>
+    <button type="button" id="btnAirstrike">전투기 35s</button>
     <button type="button" id="btnMedic">응급치료</button>
+  </div>
+  <div id="row2">
     <button type="button" id="btnReinforce">증원·건설</button>
+    <button type="button" id="btnShop">상점</button>
     <button type="button" id="btnJeep">지프</button>
   </div>
-  <div id="hint">땅 탭: 이동 · 적 탭: 집중 사격 · 두 손가락: 확대/축소 · 드래그: 이동 · 미니맵: 점프</div>
+  <div id="hint">땅 탭: 분대 이동 · 적 탭: 집중 사격 · 두 손가락: 확대/축소 · 드래그: 이동 · 미니맵: 점프</div>
 </div>
 
 <div id="drawer" hidden>
@@ -281,6 +335,24 @@
     <button type="button" data-k="sandbag">모래주머니<small>15 CP · 엄폐 HP120</small></button>
   </div>
   <div id="drawerNote"><span class="noteLine">아군 소유 거점(본진 포함) 반경 안을 탭해 배치 · 최대 분대 12명</span><span class="noteLine">모래주머니는 아군 주변 16m까지 · <span class="noteHi">새 병사 2 CP</span> · 엄폐물 15 CP</span></div>
+</div>
+
+<div id="shop" hidden>
+  <div id="shopHead">
+    <span>개인 상점</span>
+    <span id="shopBadge">내 돈으로만 구매</span>
+    <span id="shopMoney">👛 $200</span>
+    <button type="button" id="shopClose">닫기</button>
+  </div>
+  <div id="shopGrid">
+    <button type="button" data-k="medkit">🩹 구급 킷<small>$150 · 분대 +40 HP</small></button>
+    <button type="button" data-k="ammo">🎯 강화 탄약<small>$200 · 피해 +20%</small></button>
+    <button type="button" data-k="grenade">💣 수류탄 팩<small>$250 · 쿨 −2초</small></button>
+    <button type="button" data-k="armor">🛡 방탄 조끼<small>$300 · 피해 −15%</small></button>
+    <button type="button" data-k="boots">🥾 전투 군화<small>$250 · 스태미나·속도</small></button>
+    <button type="button" data-k="binoculars">🔭 쌍안경<small>$300 · 사거리 +10%</small></button>
+  </div>
+  <div id="shopNote"><span class="noteLine">개인 돈은 적 처치 보상 70%로만 법니다 · 본진 자금(CP)과 완전 분리 · <span class="noteHi">6종 개인 물품</span></span></div>
 </div>
 
 <div id="miniBigWrap" hidden>

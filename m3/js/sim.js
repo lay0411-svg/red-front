@@ -8,14 +8,23 @@
 // · 5개 거점 자유 점령(claim -100..+100) · CP 경제 · 증원/건설 · 지프 주행/탑승 · 적 전선 반응 AI · 승리/패배.
 
 import {
-  SIN50, COS50, WORLD_W, WORLD_H, OBJECTIVES, ROADS, RIVER, BRIDGE, OBSTACLES, COVER_ZONES,
-  ALLY_SPAWNS, ALLY_SLOTS, JEEP_START, REINFORCE, SQUAD_MAX, SANDBAG_MAX, CP_START, CP_BASE_RATE,
-  CP_KILL, CP_CAPTURE, AXIS_INITIAL, AXIS_EDGE_SPAWNS,
+  SIN50, COS50, WORLD_W, WORLD_H, MAP_SCALE, OBJECTIVES, ROADS, RIVER, BRIDGE, OBSTACLES, COVER_ZONES,
+  ALLY_SPAWNS, ALLY_SLOTS, JEEP_START, REINFORCE, SQUAD_MAX, SANDBAG_MAX, CP_START,
+  CP_CAPTURE, AXIS_EDGE_SPAWNS,
   RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, SANDBAG_SMALL_DMG, SANDBAG_BLAST_DMG,
   HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ,
+  // M4-B
+  BATTALION_SIZE, ALLY_TOTAL, AXIS_TOTAL, ALLY_COMPANIES, AXIS_GARRISON, AXIS_PATROLS, AXIS_SUPPORT,
+  HQ_PASSIVE, KILL_REWARD, KILL_PERSONAL, KILL_HQ, AXIS_FUND_START, AXIS_PASSIVE, FUND_RESERVE, MONEY_START,
+  SHOP_ITEMS, SHOP_BY_KEY, STAMINA_DRAIN_S, EXHAUST_S, EXHAUST_SPEED_MUL, STAMINA_RECOVER_PER_S,
+  MORTAR_COST, FLARE, AIRSTRIKE, JEEP, TENT, FORT, TENT_MAX_PER_TEAM,
 } from "./config.js";
 
-export { RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ };
+export {
+  RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ,
+  BATTALION_SIZE, ALLY_TOTAL, AXIS_TOTAL, SHOP_ITEMS, STAMINA_DRAIN_S, EXHAUST_S, FLARE, AIRSTRIKE, JEEP, TENT, FORT,
+  HQ_PASSIVE, CP_CAPTURE, KILL_PERSONAL, KILL_HQ, MORTAR_COST,
+};
 export const AI_TICK_DT = 1 / AI_TICK_HZ;
 
 // ============================================================================
@@ -106,7 +115,7 @@ export const HQ_HEAL_RATE = 2.5;      // 본진 반경 내 초당 회복
 
 export const JEEP_SPEED = 11.5;       // m/s (보병의 4~5배)
 export const JEEP_TURN = 2.8;         // rad/s
-export const JEEP_CAPACITY = 4;
+export const JEEP_CAPACITY = 5;       // M4-B: 운전병 포함 최대 5명 동승
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hypot = Math.hypot;
@@ -180,7 +189,7 @@ function segBlocked(ax, ay, bx, by) {
   return false;
 }
 
-function rangeOf(u) {
+function rangeOfBase(u) {
   if (u.team === 0) return u.kind === "mg" ? 22 : u.kind === "radio" ? 19 : u.kind === "medic" ? 0 : 18;
   return u.kind === "mg" ? 21 : 16;
 }
@@ -197,58 +206,83 @@ export class Sim {
     this.endless = false;
     this.score = 0;
     this.kills = 0;
-    this.cp = CP_START;
+    this.cp = CP_START;            // 본진 자금 (팀·지원·병력·진지·텐트·무전·지프 수리/탄환)
     this.cpEarned = 0;
     this.cpSpent = 0;
+    this.playerMoney = MONEY_START;   // 개인 돈($) — 상점 개인 물품 6종 전용
+    this.moneyEarned = 0;
+    this.axisFund = AXIS_FUND_START;  // 적 본진 자금 (적 NPC 자율 구축)
+    this.upgrades = { ammo: 0, grenade: 0, armor: 0, boots: 0, binoculars: 0 };
+    this.night = 0;                   // main.js가 날씨 밤 강도(0..1)를 넣어준다 (텐트 쿨다운 단축·조명탄 판정)
     this.objectives = OBJECTIVES.map((o) => ({
       id: o.id, name: o.name, short: o.short, desc: o.desc, x: o.x, y: o.y, r: o.r,
       claim: o.start, income: o.income, cover: o.cover,
       owner: claimOwner(o.start), alliesInside: 0, enemiesInside: 0,
       captureFlash: 0, lastReactT: -99,
-      // M4-A 스폰 큐: 본진(hq·axis) 2자리·3초 / 점령 거점 1자리·6초
+      // 스폰 큐: 본진(hq·axis) 2자리·3초 / 점점 거점 1자리·6초
       spawnCd: 0, spawnCount: 0,
     }));
-    this.cooldown = { grenade: 0, mortar: 0, medic: 0 };
+    this.cooldown = { grenade: 0, mortar: 0, medic: 0, flare: 0, airstrike: 0 };
     this.grenades = [];
     this.mortarCalls = [];
     this.healMarks = [];
+    this.flares = [];
+    this.airstrikes = [];
+    this.bombs = [];
     this.moveMarker = null;
     this.focusId = null;
     this.trauma = 0;
     this.units = [];
     this.sandbags = [];
+    this.tents = [];
+    this.tentSeq = 1;
     this.particles = [];
     this.decals = [];
     this.lights = [];
     this.tracers = [];
     this.events = [];
-    this.sfx = [];                 // 렌더링 독립 사운드 이벤트 큐 → main.js 가 audio.play 로 소비
+    this.sfx = [];                 // 렌더링 독립 사운드 이벤트 큐 → main.js 가 audio.play 로 소생
     this.impactMarks = [];         // 탄착 충격파·물보라 파문
-    this.respawnQueue = [];        // M4-A 리스폰 큐 (양군 동일 공정)
+    this.respawnQueue = [];        // 리스폰 큐 (양군 동일 공정)
     this.hash = new SpatialHash(HASH_CELL);   // 8m 공간 해시 (20Hz AI 틱마다 rebuild)
     this.aiAcc = 0;
     this.aiTicks = 0;
     this._qbuf = [];
     this._qbuf2 = [];
+    // M4-B 자율 대대 3개 중대
+    this.companies = ALLY_COMPANIES.map((c, i) => ({
+      id: c.id, objId: c.objId, anchor: { x: c.anchor.x, y: c.anchor.y },
+      members: [], route: null, routeGoal: null, holdAng: Math.PI / 2 + (i - 1) * 0.8, seed: i * 2.7 + 0.4, start: { x: c.anchor.x, y: c.anchor.y },
+    }));
+    this.bnAcc = 0;
+    this.buildCd = { allyFort: 0, axisFort: 0, allyTent: 10, axisTent: 10, allyTentLock: 0, axisTentLock: 0 };
     this.jeep = {
       x: JEEP_START.x, y: JEEP_START.y, heading: JEEP_START.heading,
       speed: 0, path: [], dest: null, moving: false, dustT: 0, stuckT: 0,
+      hp: JEEP.hp, maxHp: JEEP.hp, mgAmmo: JEEP.mgMax, mgMax: JEEP.mgMax, mgGap: 0, mgBurst: 0, mgPause: 0,
+      hitT: 0, destroyed: false, respawnT: 0, serviceT: 0.3, mgShots: 0,
     };
     this.axisDirector = { waves: [], nextReinforce: 24, nextProbe: 50, endlessT: 6 };
     this.nextId = 1;
     this.stats = {
       shots: 0, hits: 0, kills: 0, explosions: 0, captures: 0, axisCaptures: 0, axisWaves: 0,
       heals: 0, grenades: 0, mortars: 0, sandbags: 0, reinforcements: 0, jeepDrives: 0, jeepDistance: 0,
-      commands: { move: 0, focus: 0, grenade: 0, mortar: 0, medic: 0, reinforce: 0, sandbag: 0, jeep: 0 },
-      // M4-A 추가
+      commands: { move: 0, focus: 0, grenade: 0, mortar: 0, medic: 0, reinforce: 0, sandbag: 0, jeep: 0, flare: 0, airstrike: 0, shop: 0 },
+      // M4-A 동결 기능
       sandbagsDestroyed: 0, sandbagHits: 0,
       impacts: { ground: 0, water: 0, ricochet: 0 },
       respawns: 0, allyRespawns: 0, axisRespawns: 0, queuedReinforce: 0,
       radioSupport: 0, autoHeals: 0,
       fsmTransitions: 0, fsmByState: { idle: 0, advance: 0, cover: 0, flank: 0, suppress: 0, retreat: 0, need_heal: 0, defend: 0 },
       sfx: {},
+      // M4-B v14-B3 이식
+      fortsBuilt: 0, fortCancels: 0, tentsBuilt: 0, tentsDestroyed: 0, tentsCancelled: 0, refunds: 0, dismantles: 0,
+      shopBuys: 0, flareCalls: 0, airstrikes: 0, airstrikeBombs: 0, strafeRounds: 0,
+      jeepMgShots: 0, jeepRepairs: 0, jeepRearms: 0, jeepDestroyed: 0, jeepRespawns: 0,
+      staminaExhaust: 0, tentRespawns: 0, hqFromKills: 0, personalFromKills: 0, battalionRespawns: 0,
     };
     this._spawnAllies();
+    this._spawnBattalion();
     this._spawnAxisInitial();
     this.hash.rebuild(this.units);
   }
@@ -257,17 +291,27 @@ export class Sim {
   get combat() { return this.phase === "play" && this.units.some((u) => u.team === 1 && u.alive); }
   getObjective(id) { return this.objectives.find((o) => o.id === id); }
   ownedObjectives(team) { return this.objectives.filter((o) => o.owner === team); }
-  hasRadio() { return this.units.some((u) => u.team === 0 && u.kind === "radio" && u.alive); }
-  hasMedic() { return this.units.some((u) => u.team === 0 && u.kind === "medic" && u.alive); }
+  hasRadio() { return this.units.some((u) => u.team === 0 && u.squad && u.kind === "radio" && u.alive); }
+  hasMedic() { return this.units.some((u) => u.team === 0 && u.squad && u.kind === "medic" && u.alive); }
   mortarCdMax() { return this.hasRadio() ? MORTAR_CD_RADIO : MORTAR_CD; }
+  rangeOf(u) {
+    let rg = rangeOfBase(u);
+    if (u.team === 0 && u.squad) rg *= 1 + 0.10 * (this.upgrades.binoculars || 0);
+    return rg;
+  }
   alliesAlive() { return this.units.filter((u) => u.team === 0 && u.alive).length; }
+  squadAlive() { return this.units.filter((u) => u.team === 0 && u.alive && u.squad).length; }
+  battalionAlive() { return this.units.filter((u) => u.team === 0 && u.alive && u.battalion).length; }
+  axisAlive() { return this.units.filter((u) => u.team === 1 && u.alive).length; }
   jeepBoarded() { return this.units.filter((u) => u.team === 0 && u.alive && u.inJeep); }
-  cpRate() { return CP_BASE_RATE + this.objectives.reduce((s, o) => s + (o.owner === 0 ? o.income : 0), 0); }
+  cpRate() { return HQ_PASSIVE + this.objectives.reduce((s, o) => s + (o.owner === 0 ? o.income : 0), 0); }
+  grenadeCdMax() { return Math.max(1.5, GRENADE_CD - 2 * (this.upgrades.grenade || 0)); }
 
   // ---------------------------------------------------------------- 유닛 생성
   _mkUnit(o) {
     return Object.assign({
       id: this.nextId++, team: 0, role: "allied_rifle", kind: "rifle", slot: 0,
+      squad: false, battalion: false, company: null,
       x: 0, y: 0, homeX: 0, homeY: 0, orderX: 0, orderY: 0,
       vx: 0, vy: 0, alive: true, hp: 100, maxHp: 100,
       facing: 0, aimAngle: 0,
@@ -276,25 +320,58 @@ export class Sim {
       state: "hold", healTimer: 1.2 + Math.random() * 1.0,
       barT: 0, selected: false,
       tint: [1, 1, 1], scale: 1.0, alpha: 1,
-      // 적 AI / 분대 상태
+      // 적 AI / 분쫜 상태
       ai: null, objId: null, postX: 0, postY: 0, patrol: null, patrolIdx: 0,
       route: [], assaultId: null, pauseT: 0, stuckT: 0, inJeep: false,
-      // M4-A 8상태 FSM (idle·advance·cover·flank·suppress·retreat·need_heal·defend) · 20Hz 틱
+      // 8상태 FSM (idle·advance·cover·flank·suppress·retreat·need_heal·defend) · 20Hz 틱
       fsm: "idle", fsmCd: 0, fsmT: 0, fsmReason: "spawn", fsmX: null, fsmY: null,
       targetId: null, _tgt: null, flankT: 0, flankDir: 1, retreat: false, needHealCall: false,
       autoCd: 12,
+      // M4-B 보병 스태미나·탈진 (v14-A2)
+      stamina: 100, maxStamina: 100, exhausted: false, exhT: 0,
     }, o);
   }
 
   _spawnAllies() {
     ALLY_SPAWNS.forEach((s, i) => {
+      const def = REINFORCE[s.kind] || REINFORCE.rifle;
+      const hp = def.hp || 100;
       this.units.push(this._mkUnit({
-        team: 0, role: s.role, kind: s.kind, slot: i,
+        team: 0, squad: true, role: s.role, kind: s.kind, slot: i,
         x: s.x, y: s.y, homeX: s.x, homeY: s.y, orderX: s.x, orderY: s.y,
-        hp: 100, maxHp: 100, facing: Math.PI, aimAngle: Math.PI,
+        hp, maxHp: hp, facing: Math.PI, aimAngle: Math.PI,
         tint: [1.0, 0.995, 0.96], state: "hold", fsm: "idle",
       }));
     });
+  }
+
+  // M4-B 자율 AI 아군 대대 88명 (3개 중대 × 28~30명) — 본진 주변 시작 → 각자 거점으로 진격
+  _spawnBattalion() {
+    for (const c of this.companies) {
+      const cfg = ALLY_COMPANIES.find((x) => x.id === c.id);
+      let idx = 0;
+      for (const [kind, count] of Object.entries(cfg.kinds)) {
+        const def = REINFORCE[kind];
+        for (let k = 0; k < count; k++) {
+          const ang = idx * 2.399963 + c.seed;
+          const rad = 1.2 + 1.15 * Math.sqrt(idx);
+          let x = c.anchor.x + Math.cos(ang) * rad, y = c.anchor.y + Math.sin(ang) * rad * 0.8;
+          x = clamp(x, -WORLD_W / 2 + 1, WORLD_W / 2 - 1); y = clamp(y, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+          if (this.blockedAt(x, y)) { const p = this._nearestFree(x, y, 5); if (p) { x = p.x; y = p.y; } }
+          const hp = def.hp || 100;
+          const u = this._mkUnit({
+            team: 0, squad: false, battalion: true, company: c.id, role: def.role, kind, slot: 0,
+            x, y, homeX: x, homeY: y, orderX: x, orderY: y,
+            hp, maxHp: hp, facing: Math.PI, aimAngle: Math.PI,
+            tint: [1.0, 0.995, 0.96], state: "hold", fsm: "idle",
+            autoCd: kind === "radio" ? 18 + Math.random() * 10 : 12,
+          });
+          this.units.push(u);
+          c.members.push(u);
+          idx++;
+        }
+      }
+    }
   }
 
   _spawnAxisDefender(objId, x, y, kind = "rifle", hpBonus = 0) {
@@ -311,17 +388,42 @@ export class Sim {
     return u;
   }
 
+  // 적군 초기 100명: 5개 거점 수비(80) + 순찰(12) + 전선 지원(8)
   _spawnAxisInitial() {
-    for (const d of AXIS_INITIAL.defenders) this._spawnAxisDefender(d.obj, d.x, d.y, d.kind);
-    for (const p of AXIS_INITIAL.patrols) {
+    for (const [objId, g] of Object.entries(AXIS_GARRISON)) {
+      const o = this.getObjective(objId);
+      if (!o) continue;
+      for (let i = 0; i < g.total; i++) {
+        const kind = i < g.mg ? "mg" : "rifle";
+        const ang = i * 2.399963 + o.x * 0.37;
+        const rad = o.r * (0.28 + 0.62 * ((i * 0.6180339) % 1));
+        let x = clamp(o.x + Math.cos(ang) * rad, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
+        let y = clamp(o.y + Math.sin(ang) * rad * 0.9, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
+        if (this.blockedAt(x, y)) { const q = this._nearestFree(x, y, 6, o); if (q) { x = q.x; y = q.y; } else { x = o.x; y = o.y; } }
+        this._spawnAxisDefender(objId, x, y, kind);
+      }
+    }
+    for (const p of AXIS_PATROLS) {
       p.kinds.forEach((kind, i) => {
-        const idx = (p.start + i) % p.route.length;
+        const idx = (1 + i) % p.route.length;
         const [x, y] = p.route[idx];
         const u = this._spawnAxisDefender("axis", x + (i - 1) * 0.8, y + 0.7, kind);
         u.ai = "patrol"; u.patrol = p.route; u.patrolIdx = (idx + 1) % p.route.length;
         u.pauseT = 0.6 + i * 0.7; u.postX = 0; u.postY = 0; u.objId = null;
         u.fsm = "advance"; u.fsmReason = "patrol";
       });
+    }
+    const so = this.getObjective(AXIS_SUPPORT.objId);
+    if (so) {
+      for (let i = 0; i < AXIS_SUPPORT.total; i++) {
+        const kind = i < AXIS_SUPPORT.mg ? "mg" : "rifle";
+        const ang = Math.PI / 2 + (i - (AXIS_SUPPORT.total - 1) / 2) * 0.32;
+        const rad = so.r * 1.05;
+        let x = clamp(so.x + Math.cos(ang) * rad * 0.9, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
+        let y = clamp(so.y + Math.sin(ang) * rad, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
+        if (this.blockedAt(x, y)) { const q = this._nearestFree(x, y, 6); if (q) { x = q.x; y = q.y; } }
+        this._spawnAxisDefender(AXIS_SUPPORT.objId, x, y, kind);
+      }
     }
   }
 
@@ -334,6 +436,7 @@ export class Sim {
     }
     if (!ignoreSandbag) {
       for (const s of this.sandbags) {
+        if (s.build !== undefined && s.build < 1) continue;   // 건설 중인 진지는 아직 장애물이 아니다
         const dx = x - s.x, dy = y - s.y;
         if (dx * dx + dy * dy < 0.95 * 0.95) return true;
       }
@@ -380,7 +483,7 @@ export class Sim {
 
   _nextFreeSlot() {
     const used = new Set();
-    for (const u of this.units) if (u.team === 0 && u.alive) used.add(u.slot);
+    for (const u of this.units) if (u.team === 0 && u.alive && u.squad) used.add(u.slot);
     for (let i = 0; i < SQUAD_MAX; i++) if (!used.has(i)) return i;
     return 0;
   }
@@ -389,7 +492,7 @@ export class Sim {
   _sfx(kind, x, y, opt) {
     this.sfx.push({ kind, x: x || 0, y: y || 0, vol: opt && opt.vol, t: this.time });
     this.stats.sfx[kind] = (this.stats.sfx[kind] || 0) + 1;
-    if (this.sfx.length > 48) this.sfx.splice(0, this.sfx.length - 48);
+    if (this.sfx.length > 96) this.sfx.splice(0, this.sfx.length - 96);
   }
 
   _nearestOwnedObjective(team, x, y) {
@@ -404,31 +507,64 @@ export class Sim {
 
   queuedAllyCount() {
     let n = 0;
-    for (const e of this.respawnQueue) if (e.team === 0) n++;
+    for (const e of this.respawnQueue) if (e.team === 0 && e.squad !== false) n++;
+    return n;
+  }
+  queuedBattalionCount() {
+    let n = 0;
+    for (const e of this.respawnQueue) if (e.team === 0 && e.battalion) n++;
+    return n;
+  }
+  queuedAxisCount() {
+    let n = 0;
+    for (const e of this.respawnQueue) if (e.team === 1) n++;
     return n;
   }
 
-  // 리스폰 큐 등록: 병종별 리스폰 대기(RESPAWN_DELAY) 후 스폰 큐(본진 2자리·3초 / 거점 1자리·6초)를 거쳐 출현
+  // 리스폰 지점 선택: 팀 소유 거점 + 완성된 야전 텐트(전선 리스폰 거점) 중 가장 가까운 곳 (텐트 약간 우선)
+  _pickRespawnSource(team, x, y) {
+    let best = null, bd = 1e9;
+    for (const o of this.objectives) {
+      if (o.owner !== team) continue;
+      const d = hypot(o.x - x, o.y - y);
+      if (d < bd) { bd = d; best = { spawnObjId: o.id, tentId: null }; }
+    }
+    for (const t of this.tents) {
+      if (t.team !== team || t.build < 1 || t.hp <= 0) continue;
+      const d = hypot(t.x - x, t.y - y) - 5;
+      if (d < bd) { bd = d; best = { spawnObjId: null, tentId: t.id }; }
+    }
+    return best;
+  }
+
+  // 리스폰 큐 등록: 병종별 리스폰 대기(RESPAWN_DELAY) 후 스폰 큐(본진 2자리·3초 / 거점·텐트 1자리·6초)를 거쳐 출현
   _enqueueRespawn(e) {
     const delay = RESPAWN_DELAY[e.kind] !== undefined ? RESPAWN_DELAY[e.kind] : 8;
     const entry = Object.assign({
       id: this.nextId++, team: 0, kind: "rifle", role: "allied_rifle", slot: null,
-      delay, t: delay, ready: false, spawnObjId: null, x: null, y: null, hx: null, hy: null,
+      delay, t: delay, ready: false, spawnObjId: null, tentId: null, x: null, y: null, hx: null, hy: null,
       manual: false, targetId: null, assault: false, postObjId: null, waveNew: false, bonus: 0,
+      squad: true, battalion: false, company: null,
     }, e);
     entry.delay = delay; entry.t = delay; entry.ready = false;
     this.respawnQueue.push(entry);
     return entry;
   }
 
-  _doRespawn(e, o) {
+  _doRespawn(e, o, tent) {
     if (e.team === 0) {
-      if (this.alliesAlive() >= SQUAD_MAX) return null;
+      const isBn = !!e.battalion;
+      if (isBn) { if (this.battalionAlive() >= BATTALION_SIZE) return null; }
+      else if (this.squadAlive() >= SQUAD_MAX) return null;
       const base = this.objectives[0];
       let obj = o;
-      if (!obj || obj.owner !== 0) obj = this._nearestOwnedObjective(0, e.hx === null ? obj ? obj.x : 0 : e.hx, e.hy === null ? obj ? obj.y : 0 : e.hy) || base;
+      if (!obj || obj.owner !== 0) obj = this._nearestOwnedObjective(0, e.hx === null ? (tent ? tent.x : obj ? obj.x : 0) : e.hx, e.hy === null ? (tent ? tent.y : obj ? obj.y : 0) : e.hy) || base;
       let sx, sy;
-      if (e.manual && e.x !== null && e.y !== null && !this.blockedAt(e.x, e.y) && hypot(e.x - obj.x, e.y - obj.y) <= obj.r) {
+      if (tent && tent.build >= 1 && tent.hp > 0) {
+        const ang = Math.random() * Math.PI * 2, rr = 1.2 + Math.random() * 1.6;
+        sx = tent.x + Math.cos(ang) * rr; sy = tent.y + Math.sin(ang) * rr * 0.8;
+        if (this.blockedAt(sx, sy)) { const q = this._nearestFree(tent.x, tent.y, 5.0); if (q) { sx = q.x; sy = q.y; } else { sx = tent.x; sy = tent.y + 1.2; } }
+      } else if (!isBn && e.manual && e.x !== null && e.y !== null && !this.blockedAt(e.x, e.y) && hypot(e.x - obj.x, e.y - obj.y) <= obj.r) {
         sx = e.x; sy = e.y;
       } else {
         const ang = Math.random() * Math.PI * 2, rr = Math.random() * Math.max(1.0, obj.r * 0.55);
@@ -439,27 +575,40 @@ export class Sim {
         }
       }
       let slot = e.slot;
-      if (slot === null || slot === undefined || this.units.some((u) => u.team === 0 && u.alive && u.slot === slot)) slot = this._nextFreeSlot();
+      if (!isBn) {
+        if (slot === null || slot === undefined || this.units.some((u) => u.team === 0 && u.alive && u.squad && u.slot === slot)) slot = this._nextFreeSlot();
+      } else slot = 0;
       const def = REINFORCE[e.kind] || REINFORCE.rifle;
       const hp = def.hp || 100;
       const u = this._mkUnit({
-        team: 0, role: e.role || def.role || "allied_rifle", kind: e.kind || "rifle", slot,
+        team: 0, squad: !isBn, battalion: isBn, company: isBn ? e.company : null,
+        role: e.role || def.role || "allied_rifle", kind: e.kind || "rifle", slot,
         x: sx, y: sy, homeX: sx, homeY: sy, orderX: sx, orderY: sy,
         hp, maxHp: hp, facing: Math.PI, aimAngle: Math.PI,
         tint: [1.0, 0.995, 0.96], state: "hold", fsm: "idle", fsmReason: "respawn",
+        autoCd: e.kind === "radio" ? (isBn ? 18 + Math.random() * 10 : 12) : 12,
       });
-      if (u.kind === "radio") u.autoCd = 12;
       this.units.push(u);
+      if (isBn) {
+        const c = this.companies.find((x) => x.id === e.company);
+        if (c) c.members.push(u);
+      }
       this.hash.dirty = true;
       this.stats.respawns++; this.stats.allyRespawns++;
+      if (isBn) this.stats.battalionRespawns++;
       this.healMarks.push({ x: sx, y: sy, t: 0, life: 0.6, r: 1.1 });
       this._sfx("reinforce", sx, sy, { vol: 0.55 });
       return u;
     }
-    // 적군: 같은 규칙(병종 지연 → 거점 스폰 큐)
-    const obj = (o && o.owner === 1) ? o : (this._nearestOwnedObjective(1, e.hx === null ? 0 : e.hx, e.hy === null ? 0 : e.hy) || this.getObjective("axis"));
+    // 적군: 같은 규칙(병종 지연 → 거점·텐트 스폰 큐)
+    if (this.axisAlive() >= AXIS_TOTAL) return null;
+    const obj = (o && o.owner === 1) ? o : (this._nearestOwnedObjective(1, e.hx === null ? (tent ? tent.x : 0) : e.hx, e.hy === null ? (tent ? tent.y : 0) : e.hy) || this.getObjective("axis"));
     let sx, sy;
-    if (obj && obj.owner === 1) {
+    if (tent && tent.build >= 1 && tent.hp > 0) {
+      const ang = Math.random() * Math.PI * 2, rr = 1.2 + Math.random() * 1.6;
+      sx = tent.x + Math.cos(ang) * rr; sy = tent.y + Math.sin(ang) * rr * 0.8;
+      if (this.blockedAt(sx, sy)) { const q = this._nearestFree(tent.x, tent.y, 5.0); if (q) { sx = q.x; sy = q.y; } }
+    } else if (obj && obj.owner === 1) {
       const ang = Math.random() * Math.PI * 2, rr = 2.0 + Math.random() * Math.max(1.0, obj.r * 0.55);
       sx = obj.x + Math.cos(ang) * rr; sy = obj.y + Math.sin(ang) * rr;
       if (this.blockedAt(sx, sy)) {
@@ -470,7 +619,7 @@ export class Sim {
       const ed = AXIS_EDGE_SPAWNS[(e.id || 0) % AXIS_EDGE_SPAWNS.length];
       sx = ed.x + (Math.random() - 0.5) * 2; sy = ed.y + (Math.random() - 0.5) * 2;
     }
-    const u = this._spawnAxisDefender(e.postObjId || obj.id, sx, sy, e.kind, e.bonus || 0);
+    const u = this._spawnAxisDefender(e.postObjId || (obj ? obj.id : "axis"), sx, sy, e.kind, e.bonus || 0);
     if (e.assault && e.targetId) this._startAssault(u, e.targetId);
     u.fsm = e.assault ? "advance" : "defend"; u.fsmReason = "respawn";
     this.hash.dirty = true;
@@ -493,17 +642,41 @@ export class Sim {
       let spawned = 0;
       for (let i = 0; i < RQ.length && spawned < slots; ) {
         const e = RQ[i];
-        if (!e.ready || e.spawnObjId !== o.id || e.team !== o.owner) { i++; continue; }
+        if (!e.ready || e.team !== o.owner || e.spawnObjId !== o.id) { i++; continue; }
         RQ.splice(i, 1);
-        this._doRespawn(e, o);
-        spawned++;
+        const u = this._doRespawn(e, o, null);
+        if (u) spawned++; else break;
       }
       if (spawned > 0) { o.spawnCd = interval; o.spawnCount += spawned; }
+    }
+    // 야전 텐트 스폰 큐: 완성된 텐트 1자리 · 6초 간격 (전선 리스폰 거점)
+    for (const t of this.tents) {
+      if (t.build < 1 || t.hp <= 0) continue;
+      if (t.spawnCd > 0) t.spawnCd = Math.max(0, t.spawnCd - dt);
+      if (t.spawnCd > 0) continue;
+      const i = RQ.findIndex((e) => e.ready && e.tentId === t.id && e.team === t.team);
+      if (i < 0) continue;
+      const e = RQ.splice(i, 1)[0];
+      const u = this._doRespawn(e, null, t);
+      if (u) { t.spawnCd = SPAWN_QUEUE.objInterval; this.stats.tentRespawns++; }
+      else { RQ.push(e); t.spawnCd = 1; }
+    }
+    // 텐트 소실·거점 상실로 유효하지 않은 대기 항목 재배정 (완파 시 리스폰 해제 → 소유 거점으로)
+    for (const e of RQ) {
+      if (e.tentId !== null && !this.tents.some((t) => t.id === e.tentId && t.build >= 1 && t.hp > 0)) { e.tentId = null; e.spawnObjId = null; }
+      if (e.tentId === null) {
+        const o = e.spawnObjId !== null ? this.getObjective(e.spawnObjId) : null;
+        if (!o || o.owner !== e.team) {
+          let no = this._nearestOwnedObjective(e.team, e.hx === null ? 0 : e.hx, e.hy === null ? 0 : e.hy);
+          if (!no && e.team === 0) no = this.objectives[0];
+          e.spawnObjId = no ? no.id : null;
+        }
+      }
     }
     // 거점이 없는 측(적 거점 전멸 등) — 준비된 항목은 가장자리에서 직접 출현
     for (let i = 0; i < RQ.length; ) {
       const e = RQ[i];
-      if (e.ready && e.spawnObjId === null) { RQ.splice(i, 1); this._doRespawn(e, null); continue; }
+      if (e.ready && e.tentId === null && e.spawnObjId === null) { RQ.splice(i, 1); this._doRespawn(e, null, null); continue; }
       i++;
     }
   }
@@ -542,7 +715,7 @@ export class Sim {
 
   _pickTargetHash(u) {
     if (u.kind === "medic" && u.team === 0) return null;
-    const rg = rangeOf(u);
+    const rg = this.rangeOf(u);
     const cands = this.hash.query(u.x, u.y, rg, this._qbuf);
     if (u.team === 0) {
       if (this.focusId) {
@@ -652,7 +825,7 @@ export class Sim {
       return;
     }
     const d = hypot(tgt.x - u.x, tgt.y - u.y);
-    const rg = rangeOf(u);
+    const rg = this.rangeOf(u);
     // 6) 기관총수 — 거점·엄폐에서 화력 제압
     if (u.kind === "mg") {
       if (this._inCover(u)) { u.fsmX = null; u.fsmY = null; this._setFsm(u, "suppress", "mg_suppress"); }
@@ -796,6 +969,8 @@ export class Sim {
   }
 
   _moveUnit(u, tx, ty, speed, dt) {
+    // M4-B: 스태미나 탈진 시 감속, 개인 상점 전투 군화(분대) 속도 증가
+    speed *= (u.exhausted ? EXHAUST_SPEED_MUL : 1) * (u.team === 0 && u.squad ? 1 + 0.08 * (this.upgrades.boots || 0) : 1);
     const dx = tx - u.x, dy = ty - u.y;
     const d = hypot(dx, dy);
     if (d <= 0.12) { u.vx = 0; u.vy = 0; u.moving = false; return true; }
@@ -834,7 +1009,7 @@ export class Sim {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
     const tx = clamp(x, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
     const ty = clamp(y, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
-    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep);
+    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep && u.squad);
     if (!allies.length) return { ok: false, reason: "no_allies" };
     allies.sort((a, b) => hypot(a.x - tx, a.y - ty) - hypot(b.x - tx, b.y - ty));
     allies.forEach((u, k) => {
@@ -868,7 +1043,7 @@ export class Sim {
     if (this.phase !== "play") return { ok: false, reason: "phase" };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
     if (this.cooldown.grenade > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.grenade };
-    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep);
+    const allies = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep && u.squad);
     if (!allies.length) return { ok: false, reason: "no_allies" };
     const tx = clamp(x, -WORLD_W / 2 + 0.5, WORLD_W / 2 - 0.5);
     const ty = clamp(y, -WORLD_H / 2 + 0.5, WORLD_H / 2 - 0.5);
@@ -877,7 +1052,8 @@ export class Sim {
     // 사거리 제한(멀리 던지지 않음): 최대 22m — 넘으면 그 방향 22m 지점으로
     let gx = tx, gy = ty;
     if (bd > 22) { gx = thrower.x + (tx - thrower.x) / bd * 22; gy = thrower.y + (ty - thrower.y) / bd * 22; }
-    this.cooldown.grenade = GRENADE_CD;
+    const gcd = this.grenadeCdMax();
+    this.cooldown.grenade = gcd;
     this.stats.grenades++;
     this.stats.commands.grenade++;
     this.grenades.push({ x: gx, y: gy, t: 0, fuse: GRENADE_FUSE, fromX: thrower.x, fromY: thrower.y, r: 2.7 });
@@ -885,17 +1061,19 @@ export class Sim {
       kind: "smoke", x: thrower.x, y: thrower.y, z: 1.0, vx: 0, vy: 0, vz: 0.3,
       s0: 0.12, s1: 0.5, color: [0.60, 0.60, 0.55], a0: 0.26, life: 0.42,
     }));
-    return { ok: true, x: gx, y: gy, cooldown: GRENADE_CD };
+    return { ok: true, x: gx, y: gy, cooldown: gcd };
   }
 
   cmdCallMortar(x, y) {
     if (this.phase !== "play") return { ok: false, reason: "phase" };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
     if (this.cooldown.mortar > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.mortar };
+    if (this.cp < MORTAR_COST) return { ok: false, reason: "no_cp", need: MORTAR_COST, cp: Math.floor(this.cp) };
     const radio = this.hasRadio();
     const cd = radio ? MORTAR_CD_RADIO : MORTAR_CD;
     const tx = clamp(x, -WORLD_W / 2 + 0.8, WORLD_W / 2 - 0.8);
     const ty = clamp(y, -WORLD_H / 2 + 0.8, WORLD_H / 2 - 0.8);
+    this.cp -= MORTAR_COST; this.cpSpent += MORTAR_COST;   // 본진 자금 지출
     this.cooldown.mortar = cd;
     this.stats.mortars++;
     this.stats.commands.mortar++;
@@ -905,12 +1083,80 @@ export class Sim {
       offsets: [[0, 0], [0.8, -0.5], [-0.7, 0.55]],
     });
     this._sfx("mortarWhistle", tx, ty);
-    return { ok: true, x: tx, y: ty, cooldown: cd, radio };
+    return { ok: true, x: tx, y: ty, cooldown: cd, radio, cost: MORTAR_COST, cp: Math.floor(this.cp) };
+  }
+
+  // M4-B — 무전병 조명탄 (본진 30 CP · 쿨 20초) : 밤·비 시야를 밝히는 동적 광원
+  cmdFlare(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    if (!this.hasRadio()) return { ok: false, reason: "no_radio" };
+    if (this.cooldown.flare > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.flare };
+    if (this.cp < FLARE.cost) return { ok: false, reason: "no_cp", need: FLARE.cost, cp: Math.floor(this.cp) };
+    this.cp -= FLARE.cost; this.cpSpent += FLARE.cost;
+    const tx = clamp(x, -WORLD_W / 2 + 1, WORLD_W / 2 - 1);
+    const ty = clamp(y, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+    this.flares.push({ x: tx, y: ty, t: 0, life: FLARE.life, rise: FLARE.rise, r: FLARE.radius, emitT: 0 });
+    this.cooldown.flare = FLARE.cd;
+    this.stats.flareCalls++; this.stats.commands.flare++;
+    this._sfx("flare", tx, ty);
+    return { ok: true, x: tx, y: ty, life: FLARE.life, radius: FLARE.radius, cooldown: FLARE.cd, cost: FLARE.cost, cp: Math.floor(this.cp) };
+  }
+
+  // M4-B — 무전병 전투기 공수·기총 소사 (본진 100 CP · 쿨 35초 · 1.6초 경고 후 서→동/동→서 비행)
+  cmdAirstrike(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    if (!this.hasRadio()) return { ok: false, reason: "no_radio" };
+    if (this.cooldown.airstrike > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.airstrike };
+    if (this.cp < AIRSTRIKE.cost) return { ok: false, reason: "no_cp", need: AIRSTRIKE.cost, cp: Math.floor(this.cp) };
+    this.cp -= AIRSTRIKE.cost; this.cpSpent += AIRSTRIKE.cost;
+    const tx = clamp(x, -WORLD_W / 2 + 2, WORLD_W / 2 - 2);
+    const ty = clamp(y, -WORLD_H / 2 + 2, WORLD_H / 2 - 2);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const ang = (dir > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.3;
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const half = 78;
+    this.airstrikes.push({
+      x: tx, y: ty, t: 0, warn: AIRSTRIKE.warn, life: AIRSTRIKE.warn + (2 * half) / AIRSTRIKE.planeSpeed + 0.8,
+      ux, uy, sx: tx - ux * half, sy: ty - uy * half, ex: tx + ux * half, ey: ty + uy * half,
+      speed: AIRSTRIKE.planeSpeed, alt: AIRSTRIKE.planeAlt, half,
+      dropped: false, strafeLeft: AIRSTRIKE.strafeRounds, strafeT: 0, px: tx - ux * half, py: ty - uy * half,
+    });
+    this.cooldown.airstrike = AIRSTRIKE.cd;
+    this.stats.airstrikes++; this.stats.commands.airstrike++;
+    this._sfx("airstrike", tx, ty);
+    return { ok: true, x: tx, y: ty, cooldown: AIRSTRIKE.cd, warn: AIRSTRIKE.warn, cost: AIRSTRIKE.cost, cp: Math.floor(this.cp) };
+  }
+
+  // M4-B — 개인 상점 (개인 돈 $ 전용 · 6종 개인 물품)
+  cmdBuyItem(key) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    const def = SHOP_BY_KEY[key];
+    if (!def) return { ok: false, reason: "bad_item" };
+    if (this.playerMoney < def.price) return { ok: false, reason: "no_money", need: def.price, money: Math.floor(this.playerMoney) };
+    const squad = this.units.filter((u) => u.team === 0 && u.alive && u.squad);
+    if (key === "medkit") {
+      const wounded = squad.filter((u) => u.hp < u.maxHp - 1);
+      if (!wounded.length) return { ok: false, reason: "full" };
+      this.playerMoney -= def.price;
+      for (const u of wounded) { u.hp = Math.min(u.maxHp, u.hp + 40); u.barT = Math.max(u.barT, 2.2); }
+      for (const u of wounded) this.healMarks.push({ x: u.x, y: u.y, t: 0, life: 0.5, r: 0.8 });
+      this.stats.shopBuys++; this.stats.commands.shop++;
+      return { ok: true, key, price: def.price, healed: wounded.length, money: Math.floor(this.playerMoney) };
+    }
+    const lv = this.upgrades[key] || 0;
+    if (lv >= def.max) return { ok: false, reason: "maxed", max: def.max };
+    if (!squad.length) return { ok: false, reason: "no_allies" };
+    this.playerMoney -= def.price;
+    this.upgrades[key] = lv + 1;
+    this.stats.shopBuys++; this.stats.commands.shop++;
+    return { ok: true, key, price: def.price, level: lv + 1, max: def.max, money: Math.floor(this.playerMoney) };
   }
 
   cmdMedicHeal() {
     if (this.phase !== "play") return { ok: false, reason: "phase" };
-    const medic = this.units.find((u) => u.team === 0 && u.kind === "medic" && u.alive && !u.inJeep);
+    const medic = this.units.find((u) => u.team === 0 && u.squad && u.kind === "medic" && u.alive && !u.inJeep);
     if (!medic) return { ok: false, reason: "no_medic" };
     if (this.cooldown.medic > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.medic };
     const targets = this.units.filter((u) => u.team === 0 && u.alive && !u.inJeep && u !== medic
@@ -942,7 +1188,7 @@ export class Sim {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
     const def = REINFORCE[kind];
     if (!def || kind === "sandbag") return { ok: false, reason: "bad_kind" };
-    const alive = this.alliesAlive();
+    const alive = this.squadAlive();
     if (alive + this.queuedAllyCount() >= SQUAD_MAX) return { ok: false, reason: "squad_full", max: SQUAD_MAX };
     if (this.cp < def.cost) return { ok: false, reason: "no_cp", need: def.cost, cp: Math.floor(this.cp) };
     const zone = this._allyZoneAt(x, y);
@@ -980,15 +1226,15 @@ export class Sim {
     let near = false;
     if (!zone) {
       for (const u of this.units) {
-        if (u.team === 0 && u.alive && !u.inJeep && hypot(u.x - tx, u.y - ty) <= 16) { near = true; break; }
+        if (u.team === 0 && u.squad && u.alive && !u.inJeep && hypot(u.x - tx, u.y - ty) <= 16) { near = true; break; }
       }
-      if (!near && hypot(this.jeep.x - tx, this.jeep.y - ty) <= 16) near = true;
+      if (!near && !this.jeep.destroyed && hypot(this.jeep.x - tx, this.jeep.y - ty) <= 16) near = true;
     }
     if (!zone && !near) return { ok: false, reason: "not_in_ally_zone" };
     if (this.blockedAt(tx, ty, true)) return { ok: false, reason: "blocked" };
     for (const s of this.sandbags) if (hypot(s.x - tx, s.y - ty) < 1.9) return { ok: false, reason: "too_close" };
     this.cp -= def.cost; this.cpSpent += def.cost;
-    this.sandbags.push({ x: tx, y: ty, t: 0, hp: SANDBAG_HP, maxHp: SANDBAG_HP, hitT: 0, barT: 1.4 });
+    this.sandbags.push({ x: tx, y: ty, t: 0, hp: SANDBAG_HP, maxHp: SANDBAG_HP, hitT: 0, barT: 1.4, team: 0, kind: "sandbag", build: 1, buildT: 0, builders: 0, npc: false });
     this.stats.sandbags++;
     this.stats.commands.sandbag++;
     return { ok: true, x: tx, y: ty, count: this.sandbags.length, cp: Math.floor(this.cp), hp: SANDBAG_HP };
@@ -997,6 +1243,7 @@ export class Sim {
   // 지프 자유 주행 (도로 그래프 경로 → 도로/들판 따라 실제 주행)
   cmdJeepMove(x, y) {
     if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (this.jeep.destroyed) return { ok: false, reason: "jeep_destroyed" };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
     const tx = clamp(x, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
     const ty = clamp(y, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
@@ -1020,6 +1267,7 @@ export class Sim {
 
   cmdJeepBoard() {
     if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (this.jeep.destroyed) return { ok: false, reason: "jeep_destroyed" };
     const cap = JEEP_CAPACITY - this.jeepBoarded().length;
     if (cap <= 0) return { ok: false, reason: "full" };
     const cands = this.units
@@ -1070,6 +1318,9 @@ export class Sim {
       case "jeepMove": return this.cmdJeepMove(cmd.x, cmd.y);
       case "jeepBoard": return this.cmdJeepBoard();
       case "jeepUnboard": return this.cmdJeepUnboard();
+      case "flare": return this.cmdFlare(cmd.x, cmd.y);
+      case "airstrike": return this.cmdAirstrike(cmd.x, cmd.y);
+      case "buyItem": return this.cmdBuyItem(cmd.key);
       default: return { ok: false, reason: "unknown_cmd" };
     }
   }
@@ -1096,7 +1347,7 @@ export class Sim {
   _allyCentroid() {
     let sx = 0, sy = 0, n = 0;
     for (const u of this.units) {
-      if (u.team === 0 && u.alive && !u.inJeep) { sx += u.x; sy += u.y; n++; }
+      if (u.team === 0 && u.squad && u.alive && !u.inJeep) { sx += u.x; sy += u.y; n++; }
     }
     return n ? { x: sx / n, y: sy / n } : { x: this.jeep.x, y: this.jeep.y };
   }
@@ -1117,11 +1368,15 @@ export class Sim {
   bestMortarPoint() {
     const c = this._allyCentroid();
     let best = null, bestScore = -1e9;
+    const out = this._qbuf2;
     for (const u of this.units) {
       if (u.team !== 1 || !u.alive) continue;
       let cnt = 0;
-      for (const e of this.units) {
-        if (e.team === 1 && e.alive && hypot(e.x - u.x, e.y - u.y) <= 2.6) cnt++;
+      if (!this.hash.dirty) {
+        const near = this.hash.query(u.x, u.y, 2.6, out);
+        for (const e of near) if (e.team === 1 && e.alive) cnt++;
+      } else {
+        for (const e of this.units) if (e.team === 1 && e.alive && hypot(e.x - u.x, e.y - u.y) <= 2.6) cnt++;
       }
       const score = cnt * 10 - hypot(u.x - c.x, u.y - c.y) * 0.4;
       if (score > bestScore) { bestScore = score; best = u; }
@@ -1147,6 +1402,7 @@ export class Sim {
   // 엄폐 판정: 모래주머니 설치물 · 정적 참호/모래주머니 호 · 지프 주변 · 자기 소유 거점 · 과수원 참호
   _inCover(u) {
     for (const s of this.sandbags) {
+      if (s.build !== undefined && s.build < 1) continue;
       if (Math.abs(u.x - s.x) <= 2.6 && Math.abs(u.y - s.y) <= 2.2) return true;
     }
     for (const z of COVER_ZONES) {
@@ -1167,10 +1423,59 @@ export class Sim {
   _nearbySandbag(x, y, rx = 1.3, ry = 1.2) {
     let best = null, bd = 1e9;
     for (const s of this.sandbags) {
+      if (s.build !== undefined && s.build < 1) continue;
       const dx = Math.abs(x - s.x), dy = Math.abs(y - s.y);
       if (dx <= rx && dy <= ry) { const d = dx + dy; if (d < bd) { bd = d; best = s; } }
     }
     return best;
+  }
+
+  // M4-B 야전 텐트 피격·파괴 (HP 140 · 완파 시 리스포스 해제)
+  _nearbyTent(x, y, rx = 1.8, ry = 1.6) {
+    let best = null, bd = 1e9;
+    for (const t of this.tents) {
+      if (t.build < 1) continue;
+      const dx = Math.abs(x - t.x), dy = Math.abs(y - t.y);
+      if (dx <= rx && dy <= ry) { const d = dx + dy; if (d < bd) { bd = d; best = t; } }
+    }
+    return best;
+  }
+
+  _hitTent(t, dmg, x, y) {
+    if (!t || t.hp <= 0 || t.build < 1) return;
+    t.hp = Math.max(0, t.hp - dmg);
+    t.hitT = 0.12; t.barT = 1.8;
+    for (let i = 0; i < 3; i++) {
+      this.particles.push(this.mkParticle({
+        kind: "sand", x: (x === undefined ? t.x : x) + (Math.random() - 0.5) * 0.6, y: (y === undefined ? t.y : y) + (Math.random() - 0.5) * 0.3, z: 0.5 + Math.random() * 0.4,
+        vx: (Math.random() - 0.5) * 1.0, vy: (Math.random() - 0.5) * 0.6 - 0.1, vz: 0.6 + Math.random() * 0.9,
+        s0: 0.09, s1: 0.06, color: [0.82, 0.80, 0.68], a0: 0.9, life: 0.25 + Math.random() * 0.2,
+      }));
+    }
+    if (t.hp <= 0) this._destroyTent(t, "hp");
+  }
+
+  _destroyTent(t, reason) {
+    const i = this.tents.indexOf(t);
+    if (i < 0) return;
+    this.tents.splice(i, 1);
+    this.stats.tentsDestroyed++;
+    for (let k = 0; k < 12; k++) {
+      this.particles.push(this.mkParticle({
+        kind: "smoke", x: t.x + (Math.random() - 0.5) * 2.2, y: t.y + (Math.random() - 0.5) * 1.2, z: 0.3 + Math.random() * 0.9,
+        vx: (Math.random() - 0.5) * 1.4, vy: (Math.random() - 0.5) * 0.9, vz: 0.6 + Math.random() * 1.0,
+        s0: 0.3, s1: 1.25, color: [0.66, 0.62, 0.52], a0: 0.42, life: 0.7 + Math.random() * 0.6,
+      }));
+    }
+    for (let k = 0; k < 8; k++) {
+      this.particles.push(this.mkParticle({
+        kind: "sand", x: t.x + (Math.random() - 0.5) * 1.8, y: t.y + (Math.random() - 0.5) * 1.0, z: 0.25 + Math.random() * 0.5,
+        vx: (Math.random() - 0.5) * 2.2, vy: (Math.random() - 0.5) * 1.4, vz: 1.0 + Math.random() * 1.8,
+        s0: 0.08, s1: 0.05, color: [0.68, 0.64, 0.52], a0: 0.95, life: 0.5 + Math.random() * 0.4,
+      }));
+    }
+    this.impactMarks.push({ x: t.x, y: t.y, t: 0, life: 0.6, r0: 0.4, r1: 2.0, kind: "ground" });
+    this._sfx("thud", t.x, t.y, { vol: 0.85 });
   }
 
   _ricochetStreak(x, y, ang, len, bright = 1) {
@@ -1233,7 +1538,7 @@ export class Sim {
   }
 
   _hitSandbag(s, dmg, x, y) {
-    if (!s || s.hp <= 0) return;
+    if (!s || s.hp <= 0 || (s.build !== undefined && s.build < 1)) return;
     s.hp = Math.max(0, s.hp - dmg);
     s.hitT = 0.12; s.barT = 1.7;
     this.stats.sandbagHits++;
@@ -1277,6 +1582,8 @@ export class Sim {
     if (inRiver(tx, ty)) { this._waterImpact(tx, ty); return; }
     const sb = this._nearbySandbag(tx, ty, 1.25, 1.1);
     if (sb) { this._hitSandbag(sb, this._rndInt(SANDBAG_SMALL_DMG), tx, ty); return; }
+    const tnear = this._nearbyTent(tx, ty, 1.8, 1.5);
+    if (tnear) { this._hitTent(tnear, this._rndInt(SANDBAG_SMALL_DMG), tx, ty); return; }
     for (const o of OBSTACLES) {
       if (hypot(tx - o.x, ty - o.y) <= o.r + 0.25) {
         this._ricochetFx(tx, ty, Math.atan2(ty - (u ? u.y : ty - 1), tx - (u ? u.x : tx - 1)), "obstacle");
@@ -1325,7 +1632,7 @@ export class Sim {
     }
     const base = ally
       ? (u.kind === "mg" ? 0.17 : u.kind === "radio" ? 0.27 : 0.30)
-      : (u.kind === "mg" ? 0.13 : 0.21);
+      : (u.kind === "mg" ? 0.15 : 0.24);
     const df = clamp(1.15 - dist * 0.05, 0.45, 1.0);
     const coverNow = this._inCover(tgt);
     const cf = coverNow ? (ally ? 0.60 : 0.80) : 1.0;
@@ -1337,9 +1644,11 @@ export class Sim {
       if (sb && Math.random() < 0.4) {
         this._hitSandbag(sb, this._rndInt(SANDBAG_SMALL_DMG), sb.x + (tgt.x - sb.x) * 0.5, sb.y + (tgt.y - sb.y) * 0.5);
       } else {
-        const dmg = ally
+        let dmg = ally
           ? (u.kind === "mg" ? 14 + Math.random() * 10 : u.kind === "radio" ? 17 + Math.random() * 11 : 20 + Math.random() * 14)
-          : (u.kind === "mg" ? 8 + Math.random() * 8 : 11 + Math.random() * 9);
+          : (u.kind === "mg" ? 9 + Math.random() * 8 : 13 + Math.random() * 10);
+        if (ally && u.squad) dmg *= 1 + 0.2 * (this.upgrades.ammo || 0);
+        if (tgt.team === 0 && tgt.squad) dmg *= Math.max(0.5, 1 - 0.15 * (this.upgrades.armor || 0));
         tgt.hp -= dmg;
         tgt.hitT = 0.1;
         tgt.barT = Math.max(tgt.barT, 1.6);
@@ -1357,6 +1666,10 @@ export class Sim {
       this._impactAt(tx, ty, u);
     }
     if (ally) this.trauma = Math.min(1, this.trauma + (u.kind === "mg" ? 0.018 : 0.04));
+    // M4-B: 적군의 사격이 지프 주변(8m)이면 일부가 차체를 맞춘다 → 지프 HP 감소
+    else if (!this.jeep.destroyed && Math.random() < 0.22 && hypot(this.jeep.x - u.x, this.jeep.y - u.y) <= 8) {
+      this._damageJeep(3 + Math.random() * 5, u);
+    }
   }
 
   _kill(u) {
@@ -1369,21 +1682,31 @@ export class Sim {
     this.hash.dirty = true;
     if (u.team === 1) {
       this.kills++; this.stats.kills++; this.score += 100;
-      this.cp += CP_KILL; this.cpEarned += CP_KILL;
+      // M4-B v14-B3 킬 보상 70% 개인 / 30% 본진 (합 40)
+      this.playerMoney += KILL_PERSONAL; this.moneyEarned += KILL_PERSONAL; this.stats.personalFromKills += KILL_PERSONAL;
+      this.cp += KILL_HQ; this.cpEarned += KILL_HQ; this.stats.hqFromKills += KILL_HQ;
+    } else {
+      this.axisFund = Math.min(999, this.axisFund + KILL_HQ);
     }
-    // M4-A 리스폰 큐 — 양군 동일 공정: 병종별 지연(8/12/14/14s) → 거점 스폰 큐(본진 2자리·3초 / 거점 1자리·6초)
+    // 리스폰 큐 — 양군 동일 공정: 병종별 지연(8/12/14/14s) → 소유 거점·야전 텐트 스폰 큐
     if (this.phase === "play") {
       if (u.team === 0) {
-        const o = this._nearestOwnedObjective(0, u.x, u.y) || this.objectives[0];
-        this._enqueueRespawn({ team: 0, kind: u.kind, role: u.role, slot: u.slot, spawnObjId: o.id, hx: u.x, hy: u.y, manual: false });
+        const src = this._pickRespawnSource(0, u.x, u.y) || { spawnObjId: "hq", tentId: null };
+        if (u.battalion) {
+          if (this.battalionAlive() + this.queuedBattalionCount() < BATTALION_SIZE) {
+            this._enqueueRespawn({
+              team: 0, kind: u.kind, role: u.role, slot: 0, squad: false, battalion: true, company: u.company,
+              spawnObjId: src.spawnObjId, tentId: src.tentId, hx: u.x, hy: u.y, manual: false,
+            });
+          }
+        }
+        // M4-B 설계: 플레이어 분대(12)는 자동 소환하지 않는다 — 전사한 분대원은 2 CP "증원"으로 복구,
+        //   자율 대대(88)와 적군(100)은 자동 리스폰 큐를 유지해 100 대 100 전장이 계속 유지된다.
       } else {
-        const cap = this.endless ? 32 : 30;
-        const axisAlive = this.units.filter((x) => x.team === 1 && x.alive).length;
-        const axisQ = this.respawnQueue.filter((e) => e.team === 1).length;
-        if (axisAlive + axisQ < cap) {
-          const o = this._nearestOwnedObjective(1, u.x, u.y) || this.getObjective("axis");
+        if (this.axisAlive() + this.queuedAxisCount() < AXIS_TOTAL) {
+          const src = this._pickRespawnSource(1, u.x, u.y) || { spawnObjId: null, tentId: null };
           this._enqueueRespawn({
-            team: 1, kind: u.kind, role: "enemy_rifle", spawnObjId: o ? o.id : null, hx: u.x, hy: u.y,
+            team: 1, kind: u.kind, role: "enemy_rifle", spawnObjId: src.spawnObjId, tentId: src.tentId, hx: u.x, hy: u.y,
             targetId: u.assaultId || null, assault: !!u.assaultId, postObjId: u.objId || null,
             bonus: this.endless ? 10 : 0,
           });
@@ -1400,9 +1723,10 @@ export class Sim {
     this.trauma = Math.min(1, this.trauma + 0.6);
     this.decals.push({ x, y, r: 1.5 * big, color: [0.045, 0.04, 0.035], alpha: 0.55, ttl: 18, life: 18 });
     if (this.decals.length > 24) this.decals.shift();
-    // 모래주머니 내구도 — 수류탄·박격포 직격은 큰 피해(35~60), 반경 안 거리 감쇠
+    // 모래주머니 내구도 — 수류탄·박격포 직경은 큰 피해(35~60), 반경 안 거리 감쇠
     for (let i = this.sandbags.length - 1; i >= 0; i--) {
       const s = this.sandbags[i];
+      if (s.build !== undefined && s.build < 1) continue;
       const d = hypot(s.x - x, s.y - y);
       if (d > blastR + 0.4) continue;
       const f = 1 - 0.45 * Math.min(1, d / (blastR + 0.4));
@@ -1415,6 +1739,20 @@ export class Sim {
         s0: 0.075, s1: 0.05, color: [0.70, 0.60, 0.42], a0: 0.95, life: 0.45 + Math.random() * 0.35,
       }));
       if (s.hp <= 0) this._destroySandbag(s);
+    }
+    // 야전 텐트 피해 (완성된 텐트만) · 지프 차체 피해
+    for (let i = this.tents.length - 1; i >= 0; i--) {
+      const t = this.tents[i];
+      if (t.build < 1) continue;
+      const d = hypot(t.x - x, t.y - y);
+      if (d > blastR + 1.6) continue;
+      const f = 1 - 0.45 * Math.min(1, d / (blastR + 1.6));
+      const dmg = Math.round(this._rndInt(SANDBAG_BLAST_DMG) * 0.55 * f);
+      t.hp = Math.max(0, t.hp - dmg); t.hitT = 0.14; t.barT = 1.8;
+      if (t.hp <= 0) this._destroyTent(t, "blast");
+    }
+    if (!this.jeep.destroyed && hypot(this.jeep.x - x, this.jeep.y - y) <= blastR + 1.5) {
+      this._damageJeep(blastR > 3 ? 45 : 25);
     }
     for (let i = 0; i < 16; i++) {
       const g = 0.20 + Math.random() * 0.14;
@@ -1450,6 +1788,7 @@ export class Sim {
       if (u.team === 1) dmg = enemyDmg * f;
       else if (allyDmg > 0) dmg = allyDmg * f * (this._inCover(u) ? 0.5 : 1);
       else continue;
+      if (u.team === 0 && u.squad) dmg *= Math.max(0.5, 1 - 0.15 * (this.upgrades.armor || 0));
       u.hp -= dmg;
       u.hitT = 0.14;
       u.barT = Math.max(u.barT, 1.8);
@@ -1519,7 +1858,7 @@ export class Sim {
       u.healTimer -= dt;
       if (u.healTimer <= 0) {
         let worst = null;
-        for (const a of this.units) {
+        for (const a of this.hash.query3x3(u.x, u.y, this._qbuf2)) {
           if (a.team !== 0 || !a.alive || a.inJeep) continue;
           if (hypot(a.x - u.x, a.y - u.y) > 6.0) continue;
           if (a.hp < a.maxHp - 6 && (!worst || a.hp / a.maxHp < worst.hp / worst.maxHp)) worst = a;
@@ -1541,13 +1880,14 @@ export class Sim {
           u.healTimer = 0.5;
         }
       }
+      this._updateStamina(u, dt);
       return;
     }
-    // 5) 무전병: 교전 중 쿨다운마다 자동 박격포 지원 (2발 · 1.6초 예고)
+    // 5) 무전병: 교전 중 쿨다운마다 자동 박격포 지원 (2발 · 1.6초 예고) — 대대 무전병은 22초로 느리게
     if (u.kind === "radio") {
       if (tgt) u.autoCd = Math.max(0, u.autoCd - dt);
       if (u.autoCd <= 0 && tgt) {
-        u.autoCd = MORTAR_CD_RADIO;
+        u.autoCd = u.squad ? MORTAR_CD_RADIO : 22;
         const pt = this.bestMortarPoint() || { x: tgt.x, y: tgt.y };
         this.mortarCalls.push({
           x: pt.x, y: pt.y, t: 0, warn: MORTAR_WARN, shotsLeft: 2, nextAt: MORTAR_WARN, gap: MORTAR_SHELL_GAP,
@@ -1559,6 +1899,26 @@ export class Sim {
     }
     // 6) 사격
     this._updateShooting(u, tgt, dt, pxPerM);
+    // 7) M4-B 보병 스태미나·탈진 (v14-A2)
+    this._updateStamina(u, dt);
+  }
+
+  // 질주 상태(직접 이동명령·우회·후퇴)에서 스태미나 소모, 0 → 탈진 3초, 평시 회복
+  _updateStamina(u, dt) {
+    const sprint = u.moving && (u.state === "move" || u.fsm === "flank" || u.fsm === "retreat");
+    const boots = u.team === 0 && u.squad ? 1 + 0.25 * (this.upgrades.boots || 0) : 1;
+    if (u.exhausted) {
+      u.exhT -= dt;
+      if (u.exhT <= 0) { u.exhT = 0; u.exhausted = false; u.stamina = Math.max(u.stamina, 35); }
+    } else if (sprint) {
+      u.stamina -= (dt * 100 / STAMINA_DRAIN_S) / boots;
+      if (u.stamina <= 0) {
+        u.stamina = 0; u.exhausted = true; u.exhT = EXHAUST_S;
+        this.stats.staminaExhaust++;
+      }
+    } else if (u.stamina < u.maxStamina) {
+      u.stamina = Math.min(u.maxStamina, u.stamina + STAMINA_RECOVER_PER_S * dt);
+    }
   }
 
   _startAssault(u, objId) {
@@ -1616,6 +1976,7 @@ export class Sim {
       }
     }
     this._updateShooting(u, tgt, dt, pxPerM);
+    this._updateStamina(u, dt);
   }
 
   // ---------------------------------------------------------------- 거점 점령 (자유 순서)
@@ -1712,12 +2073,12 @@ export class Sim {
       }
     }
     if (this.phase !== "play") return;
-    // 주기적 사령부 수비대 보강 — 리스폰 큐를 거쳐 출현 (병종 지연 → 사령부 스폰 큐)
+    // 주기적 사령부 수비대 보강 — 리스폰 큐를 거쳐 출현 (병종 지연 → 사령부 스폰 큐) · 상한 100
     D.nextReinforce -= dt;
     if (D.nextReinforce <= 0) {
       D.nextReinforce = this.endless ? 16 : 30;
-      const queuedAxis = this.respawnQueue.filter((e) => e.team === 1).length;
-      if (aliveAxis + queuedAxis < 30) {
+      const queuedAxis = this.queuedAxisCount();
+      if (aliveAxis + queuedAxis < AXIS_TOTAL) {
         const n = this.endless ? 3 : 2;
         for (let k = 0; k < n; k++) {
           this._enqueueRespawn({
@@ -1729,7 +2090,7 @@ export class Sim {
     }
     if (this.endless) {
       D.endlessT -= dt;
-      if (D.endlessT <= 0 && aliveAxis < 32) {
+      if (D.endlessT <= 0 && aliveAxis < AXIS_TOTAL) {
         D.endlessT = 14;
         const targets = this.objectives.filter((o) => o.owner === 0 && o.id !== "axis");
         if (targets.length) {
@@ -1743,7 +2104,7 @@ export class Sim {
       if (D.nextProbe <= 0) {
         D.nextProbe = 42;
         const allyOwned = this.objectives.filter((o) => o.owner === 0 && o.id !== "hq");
-        if (allyOwned.length && aliveAxis < 28) {
+        if (allyOwned.length && aliveAxis < AXIS_TOTAL - 6) {
           const t = allyOwned[Math.floor(Math.random() * allyOwned.length)];
           this._scheduleAxisWave(t.id, 4, 3, "probe");
         }
@@ -1751,9 +2112,447 @@ export class Sim {
     }
   }
 
+  // ============================================================================
+  // M4-B — 자율 AI 아군 대대(3개 중대) · NPC 자율 구축 · 조명탄/전수기 · 지프
+  // ============================================================================
+  _updateBattalionDirector(dt) {
+    this.bnAcc += dt;
+    if (this.bnAcc < 0.5) return;
+    const step = this.bnAcc;
+    this.bnAcc = 0;
+    for (const c of this.companies) {
+      const o = this.getObjective(c.objId);
+      if (!o) continue;
+      let aliveN = 0;
+      for (const m of c.members) if (m.alive && !m.inJeep) aliveN++;
+      if (aliveN === 0) continue;
+      // 중대가 거의 전멸하면 소유 거점으로 앵커 재집결
+      if (aliveN < 4) {
+        const own = this._nearestOwnedObjective(0, c.anchor.x, c.anchor.y) || this.objectives[0];
+        c.anchor.x = own.x + (own.x - c.anchor.x) * 0.02; c.anchor.y = own.y; c.route = null; c.routeGoal = null;
+      }
+      // 전선 접적: 앵커 14m 안에 적이 있으면 앵커 정지(전선 고정·교전)
+      let contact = 0;
+      for (const e of this.hash.query(c.anchor.x, c.anchor.y, 14, this._qbuf)) if (e.team === 1 && e.alive) contact++;
+      let goal;
+      if (o.owner === 0) {
+        goal = { x: o.x + Math.cos(c.holdAng) * o.r * 0.45, y: o.y + Math.sin(c.holdAng) * o.r * 0.45 };
+      } else {
+        const dx = c.anchor.x - o.x, dy = c.anchor.y - o.y, d = hypot(dx, dy) || 1;
+        goal = { x: o.x + (dx / d) * o.r * 0.72, y: o.y + (dy / d) * o.r * 0.72 };
+      }
+      const dGoal = hypot(goal.x - c.anchor.x, goal.y - c.anchor.y);
+      if (dGoal > 2.2 && !(o.owner !== 0 && contact > 0)) {
+        const gkey = c.objId + ":" + Math.round(goal.x) + ":" + Math.round(goal.y) + ":" + (o.owner === 0 ? "hold" : "atk");
+        if (!c.route || !c.route.length || c.routeGoal !== gkey) {
+          c.route = this._roadRoute(c.anchor.x, c.anchor.y, goal.x, goal.y);
+          c.routeGoal = gkey;
+        }
+        if (c.route && c.route.length) {
+          let [tx, ty] = c.route[0];
+          if (hypot(tx - c.anchor.x, ty - c.anchor.y) < 1.8) { c.route.shift(); if (c.route.length) [tx, ty] = c.route[0]; }
+          if (c.route.length) {
+            const ang = Math.atan2(ty - c.anchor.y, tx - c.anchor.x);
+            const sp = 2.1 * step;
+            const nx = c.anchor.x + Math.cos(ang) * sp, ny = c.anchor.y + Math.sin(ang) * sp;
+            if (!this.blockedAt(nx, ny)) { c.anchor.x = nx; c.anchor.y = ny; }
+          }
+        }
+      }
+      // 중대원 분산 대형 슬롯 (황금각) — 앵커 주변
+      for (let idx = 0; idx < c.members.length; idx++) {
+        const m = c.members[idx];
+        if (!m.alive || m.inJeep) continue;
+        const ang = idx * 2.399963 + c.seed;
+        const rad = 1.4 + 1.15 * Math.sqrt(idx);
+        let sx = c.anchor.x + Math.cos(ang) * rad, sy = c.anchor.y + Math.sin(ang) * rad * 0.82;
+        sx = clamp(sx, -WORLD_W / 2 + 1.2, WORLD_W / 2 - 1.2); sy = clamp(sy, -WORLD_H / 2 + 1.2, WORLD_H / 2 - 1.2);
+        if (this.blockedAt(sx, sy)) { const q = this._nearestFree(sx, sy, 3.0); if (q) { sx = q.x; sy = q.y; } }
+        const slotMoved = hypot(sx - m.orderX, sy - m.orderY) > 2.0;
+        if (m.state !== "move" || slotMoved) {
+          m.orderX = sx; m.orderY = sy;
+          if (hypot(sx - m.x, sy - m.y) > 1.5) { m.state = "move"; m.moving = true; m.stuckT = 0; }
+        }
+      }
+    }
+  }
+
+  _rndRange(range) { return range[0] + Math.random() * (range[1] - range[0]); }
+
+  _nearestEnemyTo(x, y, r) {
+    let best = null, bd = r;
+    for (const e of this.hash.query(x, y, r, this._qbuf2)) {
+      if (e.team !== 1 || !e.alive || e.inJeep) continue;
+      const d = hypot(e.x - x, e.y - y);
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  // ---- NPC 자율 모래주머니 진지·야전 텐트 구축 (v14-B2/B3) ----
+  _pickBuildSpot(team, type) {
+    const pts = [];
+    if (type === "tent") {
+      for (const o of this.objectives) {
+        if (o.id === "hq" && team === 0) continue;
+        if (o.owner !== team && !(o.alliesInside > 0 && o.enemiesInside > 0)) continue;
+        if (this.tents.some((t) => t.team === team && hypot(t.x - o.x, t.y - o.y) <= o.r + 8)) continue;
+        // M4-B: 우선 그 거점 안의 아군 유닛 곁 — 협동 설치 도우미가 바로 있도록
+        let added = 0;
+        for (const u of this.units) {
+          if (u.team !== team || !u.alive || u.inJeep) continue;
+          const du = hypot(u.x - o.x, u.y - o.y);
+          if (du > o.r || du <= 1.2) continue;
+          const c = 1.1 / du;
+          pts.push({ x: u.x - (u.x - o.x) * c, y: u.y - (u.y - o.y) * c });
+          if (++added >= 10) break;
+        }
+        for (let k = 0; k < 12; k++) {
+          const ang = (k / 12) * Math.PI * 2 + o.x * 0.3;
+          const rr = o.r * (k % 2 ? 0.8 : 0.5);
+          pts.push({ x: o.x + Math.cos(ang) * rr, y: o.y + Math.sin(ang) * rr });
+        }
+      }
+    } else {
+      // 전선에 접한 아군 유닛 앞쪽 1.8m — 대대원 우선
+      const pool = this.units.filter((u) => u.team === team && u.alive && !u.inJeep && u.targetId && u.battalion !== undefined);
+      const pool2 = pool.length ? pool : this.units.filter((u) => u.team === team && u.alive && !u.inJeep);
+      const start = Math.floor(Math.random() * Math.max(1, pool2.length));
+      for (let k = 0; k < Math.min(36, pool2.length); k++) {
+        const u = pool2[(start + k * 7) % pool2.length];
+        if (!u) continue;
+        let dx = 0, dy = -1;
+        const e = u._tgt && u._tgt.alive ? u._tgt : null;
+        if (e) { const d = hypot(e.x - u.x, e.y - u.y) || 1; dx = (e.x - u.x) / d; dy = (e.y - u.y) / d; }
+        pts.push({ x: u.x + dx * 1.9, y: u.y + dy * 1.9 });
+      }
+    }
+    for (const p of pts) {
+      if (Math.abs(p.x) > WORLD_W / 2 - 2 || Math.abs(p.y) > WORLD_H / 2 - 2) continue;
+      if (inRiver(p.x, p.y) || this.blockedAt(p.x, p.y, true)) continue;
+      if (this.sandbags.some((s) => hypot(s.x - p.x, s.y - p.y) < 2.6)) continue;
+      if (this.tents.some((t) => hypot(t.x - p.x, t.y - p.y) < 3.4)) continue;
+      let nearEnemy = false;
+      const exR = type === "tent" ? 14 : 6;
+      for (const e of this.hash.query(p.x, p.y, exR, this._qbuf2)) { if (e.team !== team && e.alive) { nearEnemy = true; break; } }
+      if (nearEnemy) continue;
+      return { x: p.x, y: p.y };
+    }
+    return null;
+  }
+
+  _updateNpcBuilders(dt) {
+    const B = this.buildCd;
+    for (const k of Object.keys(B)) if (B[k] > 0) B[k] = Math.max(0, B[k] - dt);
+    this._progressBuilds(dt);
+    this._updateTents(dt);
+    if (this.phase !== "play") return;
+    for (const team of [0, 1]) {
+      const fund = team === 0 ? this.cp : this.axisFund;
+      const fk = team === 0 ? "allyFort" : "axisFort";
+      const tk = team === 0 ? "allyTent" : "axisTent";
+      const lk = team === 0 ? "allyTentLock" : "axisTentLock";
+      // 1) 모래주머니 진지 — 팀 쿱 12초 · 본진 10 CP · 최소 보유선 100 유지
+      if (B[fk] <= 0 && fund - FORT.cost >= FUND_RESERVE && this.sandbags.length < 40) {
+        const spot = this._pickBuildSpot(team, "sandbag");
+        if (spot) {
+          if (team === 0) { this.cp -= FORT.cost; this.cpSpent += FORT.cost; } else this.axisFund -= FORT.cost;
+          this.sandbags.push({
+            x: spot.x, y: spot.y, t: 0, hp: 0, maxHp: SANDBAG_HP, hitT: 0, barT: 0,
+            team, kind: "sandbag", build: 0, buildT: FORT.buildT, builders: 1, npc: true, helperT: 0, noBuildT: 0, cost: FORT.cost,
+          });
+          B[fk] = FORT.cooldown;
+        } else B[fk] = 1.5;
+      }
+      // 2) 야전 텐트 — 팀 쿱 40초(밤·부상자 다수 15초) · 본진 65 CP · 취소 후 5초 잠금
+      const mine = this.tents.filter((t) => t.team === team).length;
+      const wounded = this.units.filter((u) => u.team === team && u.alive && u.hp / u.maxHp < 0.6).length;
+      const cold = (this.night > 0.5 || wounded >= 6) ? TENT.cooldownNight : TENT.cooldown;
+      if (B[tk] <= 0 && B[lk] <= 0 && mine < TENT_MAX_PER_TEAM && fund - TENT.cost >= FUND_RESERVE) {
+        const spot = this._pickBuildSpot(team, "tent");
+        if (spot) {
+          if (team === 0) { this.cp -= TENT.cost; this.cpSpent += TENT.cost; } else this.axisFund -= TENT.cost;
+          const t = {
+            id: this.tentSeq++, x: spot.x, y: spot.y, team, hp: 0, maxHp: TENT.hp, build: 0, buildT: TENT.buildT,
+            spawnCd: 0, barT: 0, hitT: 0, dismantleT: 0, npc: true, cost: TENT.cost, builders: 1, helperT: 0, noBuildT: 0,
+          };
+          this.tents.push(t);
+          B[tk] = cold;
+        } else B[tk] = 2.0;
+      }
+    }
+  }
+
+  // 협 동 설치 진행 · 무인 시 취소 환급 · 5초 잠금 · 적 NPC 철거 3.0초
+  _progressBuilds(dt) {
+    for (let i = this.sandbags.length - 1; i >= 0; i--) {
+      const s = this.sandbags[i];
+      if (s.build === undefined || s.build >= 1) continue;
+      s.helperT -= dt;
+      if (s.helperT <= 0) {
+        s.helperT = 0.25;
+        let n = 0;
+        for (const u of this.units) if (u.alive && !u.inJeep && u.team === s.team && hypot(u.x - s.x, u.y - s.y) <= 3.0) n++;
+        s.builders = Math.min(5, n);
+      }
+      if (s.builders > 0) {
+        s.noBuildT = 0;
+        s.build = Math.min(1, s.build + dt / TENT.helperSec[Math.min(4, s.builders - 1)]);
+        if (s.build >= 1) {
+          s.build = 1; s.hp = s.maxHp; s.barT = 0.8;
+          this.stats.fortsBuilt++;
+          for (let k = 0; k < 5; k++) this.particles.push(this.mkParticle({
+            kind: "smoke", x: s.x + (Math.random() - 0.5) * 1.2, y: s.y + (Math.random() - 0.5) * 0.6, z: 0.3,
+            vx: (Math.random() - 0.5) * 0.6, vy: -0.25, vz: 0.4, s0: 0.24, s1: 0.7, color: [0.68, 0.62, 0.48], a0: 0.3, life: 0.6,
+          }));
+        }
+      } else {
+        s.noBuildT += dt;
+        if (s.noBuildT >= 3.0) {
+          // 무인 지속 → 취소·전액 환급 (진지)
+          this.sandbags.splice(i, 1);
+          this.stats.fortCancels++;
+          this._refundBuild(s.team, s.cost || FORT.cost, s.build);
+        }
+      }
+    }
+    for (let i = this.tents.length - 1; i >= 0; i--) {
+      const t = this.tents[i];
+      t.helperT -= dt;
+      if (t.helperT <= 0) {
+        t.helperT = 0.25;
+        let n = 0;
+        for (const u of this.units) if (u.alive && !u.inJeep && u.team === t.team && hypot(u.x - t.x, u.y - t.y) <= 3.0) n++;
+        t.builders = Math.min(5, n);
+      }
+      if (t.build < 1) {
+        if (t.builders > 0) {
+          t.noBuildT = 0;
+          t.build = Math.min(1, t.build + dt / TENT.helperSec[Math.min(4, t.builders - 1)]);
+          if (t.build >= 1) {
+            t.build = 1; t.hp = t.maxHp; t.barT = 0.8;
+            this.stats.tentsBuilt++;
+            for (let k = 0; k < 7; k++) this.particles.push(this.mkParticle({
+              kind: "smoke", x: t.x + (Math.random() - 0.5) * 1.8, y: t.y + (Math.random() - 0.5) * 0.9, z: 0.3,
+              vx: (Math.random() - 0.5) * 0.8, vy: -0.25, vz: 0.5, s0: 0.28, s1: 0.9, color: [0.68, 0.63, 0.5], a0: 0.32, life: 0.7,
+            }));
+          }
+        } else {
+          t.noBuildT += dt;
+          if (t.noBuildT >= 3.0) {
+            // 취소: 진행률 50% 미만 전액 / 이상 50% 환급 + 5초 잠금
+            const amt = t.build < 0.5 ? t.cost : Math.floor(t.cost / 2);
+            this._refundBuild(t.team, amt, t.build);
+            const lockKey = t.team === 0 ? "allyTentLock" : "axisTentLock";
+            this.buildCd[lockKey] = TENT.cancelLock;
+            this.stats.tentsCancelled++;
+            for (let k = 0; k < 5; k++) this.particles.push(this.mkParticle({
+              kind: "smoke", x: t.x + (Math.random() - 0.5) * 1.4, y: t.y + (Math.random() - 0.5) * 0.8, z: 0.3,
+              vx: (Math.random() - 0.5) * 0.8, vy: -0.2, vz: 0.5, s0: 0.3, s1: 0.95, color: [0.62, 0.6, 0.52], a0: 0.34, life: 0.65,
+            }));
+            this.tents.splice(i, 1);
+            continue;
+          }
+        }
+      }
+    }
+  }
+
+  _refundBuild(team, amt, progress) {
+    if (amt <= 0) return;
+    if (team === 0) this.cp = Math.min(999, this.cp + amt); else this.axisFund = Math.min(999, this.axisFund + amt);
+    this.stats.refunds += amt;
+  }
+
+  // 완성된 텐트: 적 NPC 3.0초 철거 · 내구도 바 · 피격 처리
+  _updateTents(dt) {
+    for (let i = this.tents.length - 1; i >= 0; i--) {
+      const t = this.tents[i];
+      if (t.hitT > 0) t.hitT = Math.max(0, t.hitT - dt);
+      if (t.barT > 0) t.barT = Math.max(0, t.barT - dt);
+      if (t.build < 1) continue;
+      let enemyNear = false;
+      const cands = this.hash.query(t.x, t.y, 2.5, this._qbuf2);
+      for (const u of cands) { if (u.alive && !u.inJeep && u.team !== t.team) { enemyNear = true; break; } }
+      if (enemyNear) {
+        t.dismantleT += dt; t.barT = Math.max(t.barT, 0.8);
+        if (t.dismantleT >= TENT.dismantleT) {
+          this.stats.dismantles++;
+          this._destroyTent(t, "dismantle");
+          continue;
+        }
+      } else t.dismantleT = Math.max(0, t.dismantleT - dt * 2);
+    }
+  }
+
+  // ---- 조명탄 · 전수기 공수/기총 소사 (v14-B) ----
+  _updateFlares(dt) {
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i]; f.t += dt;
+      if (f.t >= f.life) { this.flares.splice(i, 1); continue; }
+      f.emitT -= dt;
+      if (f.emitT <= 0) {
+        f.emitT = 0.09;
+        const zk = f.t < f.rise ? f.t / f.rise : 1;
+        const z = 1 + 7 * zk;
+        this.particles.push(this.mkParticle({
+          kind: "spark", x: f.x + (Math.random() - 0.5) * 0.2, y: f.y + (Math.random() - 0.5) * 0.2, z,
+          vx: (Math.random() - 0.5) * 0.25, vy: (Math.random() - 0.5) * 0.2, vz: -0.25,
+          s0: 0.1, s1: 0.05, color: [1.0, 0.95, 0.78], a0: 0.95, life: 0.28,
+        }));
+        if (Math.random() < 0.45) this.particles.push(this.mkParticle({
+          kind: "smoke", x: f.x + (Math.random() - 0.5) * 0.3, y: f.y, z: z - 0.2, vx: 0, vy: 0, vz: 0.5,
+          s0: 0.14, s1: 0.55, color: [0.84, 0.84, 0.78], a0: 0.25, life: 0.85,
+        }));
+      }
+    }
+  }
+
+  flareAmount() {
+    let k = 0;
+    for (const f of this.flares) {
+      let v;
+      if (f.t < f.rise) v = f.t / f.rise;
+      else if (f.t > f.life - 1.5) v = Math.max(0, (f.life - f.t) / 1.5);
+      else v = 1;
+      if (v > k) k = v;
+    }
+    return k;
+  }
+
+  _updateAirstrikes(dt) {
+    for (let i = this.airstrikes.length - 1; i >= 0; i--) {
+      const a = this.airstrikes[i]; a.t += dt;
+      const totalT = a.warn + (2 * a.half) / a.speed;
+      if (a.t > totalT + 0.5) { this.airstrikes.splice(i, 1); continue; }
+      const runT = a.t - a.warn;
+      if (runT < 0) { a.px = a.sx; a.py = a.sy; continue; }
+      const dist = runT * a.speed;
+      a.px = a.sx + a.ux * dist; a.py = a.sy + a.uy * dist;
+      // 1) 기총 소사: 비행기가 목표 30m 안에 있을 때 14발
+      if (a.strafeLeft > 0 && hypot(a.px - a.x, a.py - a.y) < 30) {
+        a.strafeT -= dt;
+        if (a.strafeT <= 0) {
+          a.strafeT = 0.06; a.strafeLeft--;
+          this.stats.strafeRounds++; this.stats.shots++;
+          const tgt = this._nearestEnemyTo(a.x + (Math.random() - 0.5) * 9, a.y + (Math.random() - 0.5) * 9, 10);
+          const tx = tgt ? tgt.x + (Math.random() - 0.5) * 0.9 : a.x + (Math.random() - 0.5) * 10;
+          const ty = tgt ? tgt.y + (Math.random() - 0.5) * 0.9 : a.y + (Math.random() - 0.5) * 8;
+          this.tracers.push({ x0: a.px, y0: a.py, x1: tx, y1: ty, t: 0, life: 0.1, alpha: 1 });
+          this._sfx("mg", a.x, a.y, { vol: 0.5 });
+          if (tgt && Math.random() < 0.5) {
+            const dmg = 22 + Math.random() * 12;
+            tgt.hp -= dmg; tgt.hitT = 0.1; tgt.barT = Math.max(tgt.barT, 1.5); this.stats.hits++;
+            if (tgt.hp <= 0) this._kill(tgt);
+          } else this._impactAt(tx, ty, { x: a.px, y: a.py });
+        }
+      }
+      // 2) 폭탄 2발: 비행기가 목표 최근접 순간 투하 → 0.35초 후 폭발
+      const dToTarget = hypot(a.x - a.sx, a.y - a.sy);
+      if (!a.dropped && dist >= dToTarget - 7) {
+        a.dropped = true;
+        for (const [ox, oy] of [[0, 0], [1.8, -1.2]]) {
+          this.bombs.push({ x: a.x + ox + (Math.random() - 0.5) * 0.7, y: a.y + oy + (Math.random() - 0.5) * 0.7, t: 0, delay: 0.35, r: AIRSTRIKE.blastR });
+        }
+        this._sfx("mortarWhistle", a.x, a.y, { vol: 0.8 });
+      }
+    }
+  }
+
+  _updateBombs(dt) {
+    for (let i = this.bombs.length - 1; i >= 0; i--) {
+      const b = this.bombs[i]; b.t += dt;
+      if (b.t >= b.delay) {
+        this.bombs.splice(i, 1);
+        this.stats.airstrikeBombs++;
+        this.explode(b.x, b.y, "mortar", b.r);
+        this._applyBlast(b.x, b.y, b.r, 130, 16);
+      }
+    }
+  }
+
+  // ---- 지프: HP · 기총 200발 · 본진 정차 수리/탄약 보급 ----
+  _damageJeep(amount) {
+    const j = this.jeep;
+    if (j.destroyed || this.phase !== "play") return;
+    j.hp = Math.max(0, j.hp - amount); j.hitT = 0.12;
+    if (j.hp <= 0) this._destroyJeep();
+  }
+
+  _destroyJeep() {
+    const j = this.jeep;
+    if (j.destroyed) return;
+    if (this.jeepBoarded().length) this.cmdJeepUnboard();
+    j.destroyed = true; j.respawnT = JEEP.respawnT; j.moving = false; j.speed = 0; j.path = []; j.dest = null;
+    this.stats.jeepDestroyed++;
+    this.explode(j.x, j.y, "grenade", 3.0);
+  }
+
+  _updateJeepMg(dt) {
+    const j = this.jeep;
+    if (j.destroyed || j.mgAmmo <= 0) return;
+    if (this.jeepBoarded().length === 0) return;
+    if (j.mgPause > 0) { j.mgPause -= dt; return; }
+    let tgt = null;
+    if (this.focusId) {
+      const e = this.units.find((u) => u.id === this.focusId && u.team === 1 && u.alive);
+      if (e && hypot(e.x - j.x, e.y - j.y) <= JEEP.mgRange) tgt = e;
+    }
+    if (!tgt) tgt = this._nearestEnemyTo(j.x, j.y, JEEP.mgRange);
+    j._mgTgt = tgt ? tgt.id : null;
+    if (!tgt) return;
+    j.mgGap -= dt;
+    if (j.mgGap > 0) return;
+    j.mgGap = 0.11;
+    j.mgAmmo--;
+    j.mgBurst++;
+    this.stats.jeepMgShots++; this.stats.shots++;
+    const mx = j.x + Math.cos(j.heading) * 1.2, my = j.y + Math.sin(j.heading) * 1.2;
+    const tx = tgt.x + (Math.random() - 0.5) * 0.9, ty = tgt.y + (Math.random() - 0.5) * 0.7;
+    this.tracers.push({ x0: mx, y0: my, x1: tx, y1: ty, t: 0, life: 0.12, alpha: 1 });
+    this.addLight({ x: mx, y: my, z: 0.9, radius: 2.2, color: [1.0, 0.78, 0.42], intensity: 0.55, life: 0.06, wet: 1, key: "muzzle" });
+    this._sfx("mg", mx, my, { vol: 0.8 });
+    if (Math.random() < 0.42) {
+      const dmg = this._rndRange(JEEP.mgDmg);
+      tgt.hp -= dmg; tgt.hitT = 0.1; tgt.barT = Math.max(tgt.barT, 1.5); this.stats.hits++;
+      if (tgt.hp <= 0) this._kill(tgt);
+    } else this._impactAt(tx, ty, { x: j.x, y: j.y });
+    if (j.mgBurst >= 8) { j.mgBurst = 0; j.mgPause = 0.55; }
+  }
+
   // ---------------------------------------------------------------- 지프 주행
   _updateJeep(dt) {
     const j = this.jeep;
+    if (j.hitT > 0) j.hitT = Math.max(0, j.hitT - dt);
+    if (j.destroyed) {
+      j.respawnT -= dt;
+      if (j.respawnT <= 0) {
+        if (this.cp >= JEEP.respawnCost) { this.cp -= JEEP.respawnCost; this.cpSpent += JEEP.respawnCost; }
+        j.destroyed = false; j.x = JEEP_START.x; j.y = JEEP_START.y; j.heading = JEEP_START.heading;
+        j.speed = 0; j.path = []; j.moving = false; j.dest = null; j.hp = j.maxHp; j.mgAmmo = j.mgMax; j.hitT = 0;
+        j.mgGap = 0; j.mgBurst = 0; j.mgPause = 0; j.serviceT = 0.4;
+        this.stats.jeepRespawns = (this.stats.jeepRespawns || 0) + 1;
+        this._sfx("reinforce", j.x, j.y, { vol: 0.6 });
+      }
+      return;
+    }
+    this._updateJeepMg(dt);
+    // 본진 정차 시 자동 수리(30 CP) / 탄약 보급(10 CP) — 본진 자금 차감
+    const hq = this.objectives[0];
+    const atHq = hq.owner === 0 && hypot(j.x - hq.x, j.y - hq.y) <= hq.r && !j.moving && Math.abs(j.speed) < 0.4;
+    if (atHq && this.phase === "play") {
+      j.serviceT -= dt;
+      if (j.serviceT <= 0) {
+        j.serviceT = JEEP.hqServiceInterval;
+        if (j.hp < j.maxHp && this.cp >= JEEP.repairCost) {
+          this.cp -= JEEP.repairCost; this.cpSpent += JEEP.repairCost; j.hp = j.maxHp; this.stats.jeepRepairs++;
+          this._sfx("reinforce", j.x, j.y, { vol: 0.5 });
+        } else if (j.mgAmmo <= JEEP.rearmThreshold && j.mgAmmo < j.mgMax && this.cp >= JEEP.rearmCost) {
+          this.cp -= JEEP.rearmCost; this.cpSpent += JEEP.rearmCost; j.mgAmmo = j.mgMax; this.stats.jeepRearms++;
+          this._sfx("reinforce", j.x, j.y, { vol: 0.5 });
+        }
+      }
+    } else j.serviceT = 0.3;
     if (!j.moving || !j.path.length) {
       j.speed = Math.max(0, j.speed - 14 * dt);
       return;
@@ -1818,12 +2617,20 @@ export class Sim {
       }
       this.cp += this.cpRate() * dt;
       if (this.cp > 999) this.cp = 999;
+      this.axisFund += AXIS_PASSIVE * dt;
+      if (this.axisFund > 999) this.axisFund = 999;
       // M4-A AI 20Hz 틱 (상태 전이·해시 타겟 조회) · 이동·렌더는 60Hz 프레임 dt 적분으로 보간
       this.aiAcc += dt;
       let nTicks = 0;
       while (this.aiAcc >= AI_TICK_DT && nTicks < 4) { this.aiAcc -= AI_TICK_DT; this._aiTick(); nTicks++; }
       if (nTicks === 4 && this.aiAcc > AI_TICK_DT) this.aiAcc = 0;
     }
+    // M4-B: 자율 대대 지휘 · NPC 자율 구축 · 조명탄·전수기·폭탄
+    this._updateBattalionDirector(dt);
+    this._updateFlares(dt);
+    this._updateAirstrikes(dt);
+    this._updateBombs(dt);
+    this._updateNpcBuilders(dt);
     if (this.moveMarker) { this.moveMarker.ttl -= dt; if (this.moveMarker.ttl <= 0) this.moveMarker = null; }
     for (let i = this.healMarks.length - 1; i >= 0; i--) {
       const h = this.healMarks[i]; h.t += dt; if (h.t >= h.life) this.healMarks.splice(i, 1);
@@ -1911,7 +2718,7 @@ export class Sim {
         p.vx *= (1 - 1.1 * dt); p.vy *= (1 - 1.1 * dt);
       }
     }
-    if (this.particles.length > 360) this.particles.splice(0, this.particles.length - 360);
+    if (this.particles.length > 480) this.particles.splice(0, this.particles.length - 480);
 
     for (let i = this.lights.length - 1; i >= 0; i--) { this.lights[i].ttl -= dt; if (this.lights[i].ttl <= 0) this.lights.splice(i, 1); }
     for (let i = this.tracers.length - 1; i >= 0; i--) {
@@ -1962,7 +2769,7 @@ export class Sim {
         ttl: im.life - im.t, life: im.life, r0: im.r0, r1: im.r1,
       });
     }
-    // M4-A 거점 위 리스폰 대기열 카운트다운 링
+    // M4-A 거점 위 리스폰 대기열 카운트다운 링 + M4-B 텐트 스폰 큐
     for (const o of this.objectives) {
       let cnt = 0, ready = 0, minT = 99;
       for (const e of this.respawnQueue) {
@@ -1972,20 +2779,47 @@ export class Sim {
       }
       if (cnt > 0) m.push({ kind: "respawn", x: o.x, y: o.y, r: o.r * 0.55, count: cnt, ready, ttl: minT, life: 14 });
     }
+    for (const t of this.tents) {
+      let cnt = 0, ready = 0, minT = 99;
+      for (const e of this.respawnQueue) {
+        if (e.tentId !== t.id || e.team !== t.team) continue;
+        cnt++;
+        if (e.ready) { ready++; minT = 0; } else if (e.t < minT) minT = e.t;
+      }
+      if (cnt > 0 && t.build >= 1) m.push({ kind: "respawn", x: t.x, y: t.y, r: 2.0, count: cnt, ready, ttl: minT, life: 14 });
+    }
+    // M4-B 조명탄 · 전수기 경고/그림자 · 폭탄
+    for (const f of this.flares) {
+      const zk = f.t < f.rise ? f.t / f.rise : 1;
+      const k = f.t < f.rise ? f.t / f.rise : f.t > f.life - 1.5 ? Math.max(0, (f.life - f.t) / 1.5) : 1;
+      m.push({ kind: "flare", x: f.x, y: f.y, z: 1 + 7 * zk, k, r: f.r });
+    }
+    for (const a of this.airstrikes) {
+      if (a.t < a.warn) m.push({ kind: "airstrikeWarn", x: a.x, y: a.y, r: AIRSTRIKE.blastR + 1.4, t: a.t, ttl: a.warn - a.t, life: a.warn });
+      const runT = a.t - a.warn;
+      if (runT >= 0) m.push({ kind: "planeShadow", x: a.px, y: a.py, heading: Math.atan2(a.uy, a.ux), active: true });
+    }
+    for (const b of this.bombs) m.push({ kind: "bomb", x: b.x, y: b.y, z: 12 * Math.max(0, 1 - b.t / b.delay) });
     return m;
   }
 
   counts() {
-    let a = 0, e = 0;
-    for (const u of this.units) { if (u.alive) { if (u.team === 0) a++; else e++; } }
+    let a = 0, e = 0, sq = 0, bn = 0;
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      if (u.team === 0) { a++; if (u.squad) sq++; else if (u.battalion) bn++; } else e++;
+    }
     let rqA = 0, rqE = 0;
     for (const q of this.respawnQueue) { if (q.team === 0) rqA++; else rqE++; }
     return {
-      alliesAlive: a, squadMax: SQUAD_MAX, enemiesAlive: e,
-      sandbags: this.sandbags.length, boarded: this.jeepBoarded().length,
+      alliesAlive: a, squadAlive: sq, battalionAlive: bn, squadMax: SQUAD_MAX, allyMax: ALLY_TOTAL, axisMax: AXIS_TOTAL,
+      enemiesAlive: e,
+      sandbags: this.sandbags.length, fortsBuilding: this.sandbags.filter((s) => s.build !== undefined && s.build < 1).length,
+      tents: this.tents.length, tentsReady: this.tents.filter((t) => t.build >= 1).length, boarded: this.jeepBoarded().length,
       ownedAlly: this.objectives.filter((o) => o.owner === 0).length,
       ownedAxis: this.objectives.filter((o) => o.owner === 1).length,
-      cp: Math.floor(this.cp), cpRate: this.cpRate(), score: this.score, kills: this.kills,
+      cp: Math.floor(this.cp), cpRate: this.cpRate(), money: Math.floor(this.playerMoney), axisFund: Math.floor(this.axisFund),
+      score: this.score, kills: this.kills,
       phase: this.phase, endless: this.endless,
       respawnAlly: rqA, respawnAxis: rqE, respawnQueue: this.respawnQueue.length,
     };

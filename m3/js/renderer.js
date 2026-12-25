@@ -165,7 +165,7 @@ void main(){
 const FS_POST = `#version 300 es
 precision highp float;
 uniform sampler2D uScene, uLight, uLutA, uLutB;
-uniform float uLutMix, uLightPre, uLightPost, uBloom, uVig, uGrain, uFog, uTime, uAspect;
+uniform float uLutMix, uLightPre, uLightPost, uBloom, uVig, uGrain, uFog, uTime, uAspect, uFlare;
 uniform vec3 uFogColor;
 in vec2 vUV; out vec4 o;
 vec3 applyLut(sampler2D t, vec3 c){
@@ -204,6 +204,8 @@ void main(){
   }
   glow *= 0.25;
   vec3 col = graded + L * uLightPost + glow * uBloom;
+  // M4-B 조명탄: 밤·비 시야를 밝히는 전역 필 라이트 (과노출 방지 — 완만한 상승)
+  col = col * (1.0 + 0.08 * uFlare) + vec3(0.90, 0.88, 0.78) * (0.026 * uFlare);
   float topness = 1.0 - uv.y;
   col = mix(col, uFogColor, uFog * smoothstep(0.60, 1.0, topness));
   vec2 q = (uv - 0.5) * vec2(uAspect, 1.0);
@@ -581,13 +583,9 @@ export class Renderer {
     items.sort((a, b) => a.y - b.y);
 
     this._drawContactShadows(items, frame, cam, w2s);
-
-    gl.useProgram(this.p.sprite);
-    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), cssW, cssH);
-    for (const it of items) {
-      if (it.kind === "unit") this._drawUnit(it.u, cam, w2s, items);
-      else this._drawProp(it.p, cam, w2s, items);
-    }
+    this._drawSprites(items, frame, cam, w2s);
+    // M4-B 전수기 공수: 비행기 실루엣 (고도 z — 그림자는 지면 마커로 따로)
+    if (frame.planes && frame.planes.length) this._drawPlanes(frame.planes, cam, w2s);
 
     // 1d) 파티클
     if (frame.particles && frame.particles.length) {
@@ -647,6 +645,25 @@ export class Renderer {
       const inten = (L.intensity || 1) * env;
       if (inten <= 0.004) continue;
       lights.push({ ...L, intensity: inten });
+    }
+    // M4-B 조명탄: 지면 확산광 + 공중 발광
+    if (frame.flares && frame.flares.length) {
+      for (const f of frame.flares) {
+        const k = f.k || 0;
+        if (k <= 0.01) continue;
+        const zk = Math.min(1, f.t < f.rise ? f.t / f.rise : 1);
+        lights.push({ x: f.x, y: f.y, z: 0.4, radius: (f.r || 22) * 0.9, color: [1.0, 0.95, 0.8], intensity: 0.16 * k, wet: 1 });
+        lights.push({ x: f.x, y: f.y, z: 1 + 7 * zk, radius: 2.8, color: [1.0, 0.98, 0.88], intensity: 0.34 * k, wet: 0 });
+      }
+    }
+    // M4-B 야전 텐트 랜턴·모닥불 야간 발광
+    if (w.nightAmt > 0.02) {
+      const fl2 = 0.9 + 0.08 * Math.sin(frame.time * 9.1);
+      for (const p of (frame.props || [])) {
+        if (typeof p.key !== "string" || !p.key.startsWith("tent_") || !p.key.endsWith("_2")) continue;
+        if (!vis(p.x, p.y)) continue;
+        lights.push({ x: p.x + 0.5, y: p.y - 0.2, z: 0.5, radius: 3.4, color: [1.0, 0.72, 0.36], intensity: 0.44 * fl2 * w.nightAmt, wet: 1 });
+      }
     }
 
     gl.useProgram(this.p.light);
@@ -732,6 +749,7 @@ export class Renderer {
     gl.uniform3f(U("uFogColor"), w.params.fogColor[0], w.params.fogColor[1], w.params.fogColor[2]);
     gl.uniform1f(U("uTime"), frame.time);
     gl.uniform1f(U("uAspect"), cssW / cssH);
+    gl.uniform1f(U("uFlare"), w.flareAmt || 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // ================= 4) RAIN OVERLAY =================
@@ -814,8 +832,26 @@ export class Renderer {
         ring(m.x, m.y, r, 2.5, [0.86, 0.93, 0.99], 0.92 * (1 - t), 0);
         ring(m.x, m.y, r * 0.55, 1.8, [0.86, 0.93, 0.99], 0.68 * (1 - t), 0);
       } else if (m.kind === "respawn") {
-        // M4-A 거점 위 리스폰 대기열 카운트다운 링
+        // M4-A 거점 위 리스폰 대기열 카운트다운 링 (M4-B 텐트 포함)
         ring(m.x, m.y, m.r, 2.2, [1.0, 0.86, 0.50], 0.55 + 0.25 * Math.sin((this.time || 0) * 6.0), 0);
+      } else if (m.kind === "flare") {
+        // M4-B 조명탄: 공중 발광 구체 + 지면 밝힘 범위 링
+        const k = m.k || 1;
+        soft(m.x, m.y, m.r * 0.95, 0, [0.95, 0.92, 0.78], 0.05 * k);
+        soft(m.x, m.y, 0.62, m.z || 6, [1.0, 0.96, 0.8], 0.55 * k);
+        soft(m.x, m.y, 0.24, (m.z || 6) + 0.2, [1.0, 1.0, 0.95], 0.85 * k);
+        ring(m.x, m.y, m.r * 0.92, 2.6, [1.0, 0.95, 0.78], 0.36 * k, 0);
+      } else if (m.kind === "airstrikeWarn") {
+        // M4-B 전수기 공수 경고: 붉은 이중 링
+        const col = [1.0, 0.42, 0.24];
+        const k = Math.max(0, m.ttl / m.life);
+        const pulse = 0.5 + 0.5 * Math.sin(m.t * 22);
+        ring(m.x, m.y, m.r, 3.0, col, (0.35 + 0.45 * pulse) * (0.6 + 0.4 * k), 0);
+        ring(m.x, m.y, m.r * 0.45, 2.0, col, 0.4 + 0.3 * pulse, 0);
+      } else if (m.kind === "planeShadow") {
+        soft(m.x + 0.7, m.y + 0.4, 3.4, 0, [0.02, 0.02, 0.02], 0.42);
+      } else if (m.kind === "bomb") {
+        soft(m.x, m.y, 0.13, m.z || 6, [0.10, 0.10, 0.09], 0.95);
       }
     }
     gl.useProgram(this.p.soft);
@@ -939,14 +975,16 @@ export class Renderer {
       items.push({ type: "rect", x0: sx - R - len, y0: sy - th / 2, x1: sx - R, y1: sy + th / 2, col, a: 0.92 });
       items.push({ type: "rect", x0: sx + R, y0: sy - th / 2, x1: sx + R + len, y1: sy + th / 2, col, a: 0.92 });
     }
-    // M4-A 모래주머니 피격 시 작은 내구도(HP) 바
+    // M4-A 모래주머니 피격 시 작은 내구도(HP) 바 + M4-B 야전 텐트 HP·건설 진행 바
     for (const p of (frame.props || [])) {
-      if (p.key !== "sandbag" || !(p.barT > 0)) continue;
-      const [sx, sy] = w2s(p.x, p.y, 1.15);
-      const w = 20, h = 2.8;
+      if (!(p.barT > 0)) continue;
+      const isTent = typeof p.key === "string" && p.key.startsWith("tent_");
+      if (p.key !== "sandbag" && !isTent) continue;
+      const [sx, sy] = w2s(p.x, p.y, isTent ? 2.1 : 1.15);
+      const w = isTent ? 32 : 20, h = isTent ? 3.4 : 2.8;
       items.push({
         type: "bar", x0: Math.round(sx - w / 2), y0: Math.round(sy - 6), w, h,
-        frac: Math.max(0, Math.min(1, p.hpFrac === undefined ? 1 : p.hpFrac)), team: 2, a: Math.min(1, p.barT / 0.25),
+        frac: Math.max(0, Math.min(1, p.hpFrac === undefined ? 1 : p.hpFrac)), team: isTent ? p.team : 2, a: Math.min(1, p.barT / 0.25),
       });
     }
     if (!items.length) return;
@@ -974,7 +1012,105 @@ export class Renderer {
     gl.disable(gl.BLEND);
   }
 
-  // ---------- 병사 스프라이트 ----------
+  // ---------- M4-B 스프라이트 배치 (200명 → 드로우콜 1) ----------
+  _drawSprites(items, frame, cam, w2s) {
+    const gl = this.gl;
+    const m = this.manifest;
+    // 1) 병사: 같은 soldiers 시트 → 한 번에 업로드·드로우 (M4-B 100v100 최적화)
+    if (m.mode === "combined" && this.atlasTex.soldiers) {
+      const sheet = this.atlasTex.soldiers, sz = this.atlasSize.soldiers;
+      const frames = m.frames || ["idle", "walkA", "walkB", "fire", "dead"];
+      const cell = this.cell;
+      const env = this._envTint || [1, 1, 1];
+      this.n8 = 0;
+      for (const it of items) {
+        if (it.kind !== "unit") continue;
+        const u = it.u;
+        const role = this.atlas.roleByKey[u.role];
+        if (!role) continue;
+        let [sx, sy] = w2s(u.x, u.y, 0);
+        let sc = u.scale || 1;
+        if (u.moving && !u.dead) {
+          const ph = u.walkPhase * 5.2;
+          sx += Math.sin(ph) * 0.9; sy -= Math.abs(Math.sin(ph)) * 1.15;
+        }
+        if (u.hitT > 0 && !u.dead) sc *= 1 + 0.035 * Math.min(1, u.hitT / 0.1);
+        const heightPx = (cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * sc;
+        const x0 = sx - heightPx * this.anchor.x / cell;
+        const y0 = sy - heightPx * this.anchor.y / cell;
+        const x1 = x0 + heightPx, y1 = y0 + heightPx;
+        const tint = u.tint || [1, 1, 1];
+        const flash = u.hitT > 0 && !u.dead ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
+        const dk = u.dead ? 0.72 : 1.0;
+        const r = Math.min(1.2, tint[0] * env[0] * dk + flash), g = Math.min(1.2, tint[1] * env[1] * dk + flash * 0.9), b = Math.min(1.2, tint[2] * env[2] * dk + flash * 0.75);
+        const alpha = u.alpha === undefined ? 1 : u.alpha;
+        if (alpha <= 0.01) continue;
+        const d8 = dir8FromAngle(u.facing);
+        let fi;
+        if (u.dead) fi = frames.indexOf("dead");
+        else if (u.muzzleT > 0) fi = frames.indexOf("fire");
+        else if (u.moving) fi = frames.indexOf("walkA") + (Math.floor(u.walkPhase) % 2);
+        else fi = frames.indexOf("idle");
+        if (fi < 0) fi = 0;
+        const rowIdx = role.row * role.rows + fi;
+        const u0 = (d8 * cell) / sz[0], v0 = (rowIdx * cell) / sz[1];
+        this._quad8(x0, y0, x1, y1, u0, v0, u0 + cell / sz[0], v0 + cell / sz[1], r, g, b, alpha);
+      }
+      if (this.n8 > 0) {
+        gl.useProgram(this.p.sprite);
+        gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+        this._uploadDraw8(this.p.sprite, sheet, this.n8);
+      }
+    } else {
+      for (const it of items) if (it.kind === "unit") this._drawUnit(it.u, cam, w2s, items);
+    }
+    // 2) 소품: 키(텍스처)별 배치 — 지프 · 모래주머니 · 야전 텐트 3단계
+    const groups = new Map();
+    for (const it of items) {
+      if (it.kind !== "prop") continue;
+      const k = it.p.key;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(it.p);
+    }
+    for (const [key, list] of groups) {
+      const tex = this.atlasTex[key];
+      if (!tex) continue;
+      this.n8 = 0;
+      for (const p of list) this._emitProp(p, cam, w2s);
+      if (this.n8 > 0) {
+        gl.useProgram(this.p.sprite);
+        gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+        this._uploadDraw8(this.p.sprite, tex, this.n8);
+      }
+    }
+  }
+
+  // ---------- M4-B 전투기 실루엣 (고도 z, 진행 방향 회전) ----------
+  _drawPlanes(planes, cam, w2s) {
+    const tex = this.atlasTex.fighter;
+    if (!tex) return;
+    const gl = this.gl;
+    gl.useProgram(this.p.sprite);
+    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+    this.n8 = 0;
+    for (const pl of planes) {
+      const [sx, sy] = w2s(pl.x, pl.y, pl.z || 16);
+      const wpx = 6.8 * cam.S * 1.1, hpx = wpx;
+      const rad = pl.heading || 0;
+      const c = Math.cos(rad), s = Math.sin(rad);
+      const rot = (x, y) => [sx + x * c - y * s, sy + x * s + y * c];
+      const TL = rot(-wpx / 2, -hpx / 2), TR = rot(wpx / 2, -hpx / 2), BR = rot(wpx / 2, hpx / 2), BL = rot(-wpx / 2, hpx / 2);
+      this._v8(TL[0], TL[1], 0, 0, 1, 1, 1, 0.95);
+      this._v8(TR[0], TR[1], 1, 0, 1, 1, 1, 0.95);
+      this._v8(BR[0], BR[1], 1, 1, 1, 1, 1, 0.95);
+      this._v8(TL[0], TL[1], 0, 0, 1, 1, 1, 0.95);
+      this._v8(BR[0], BR[1], 1, 1, 1, 1, 1, 0.95);
+      this._v8(BL[0], BL[1], 0, 1, 1, 1, 1, 0.95);
+    }
+    if (this.n8 > 0) this._uploadDraw8(this.p.sprite, tex, this.n8);
+  }
+
+  // ---------- 병사 스프라이트 (split 모드 폴백 — combined 은 _drawSprites 가 배치) ----------
   _drawUnit(u, cam, w2s, items) {
     const gl = this.gl;
     const m = this.manifest;
@@ -1048,29 +1184,22 @@ export class Renderer {
     this._uploadDraw8(this.p.sprite, sheet, this.n8);
   }
 
-  // ---------- 소품 (윌리스 지프 = 회전 · 모래주머니 = 수평) ----------
-  _drawProp(p, cam, w2s) {
+  // ---------- 소품 quad 방출 (텍스처는 _drawSprites 가 키별로 묶어 드로우) ----------
+  _emitProp(p, cam, w2s) {
     const m = this.manifest;
     const prop = (m.props || {})[p.key];
     if (!prop || !prop.image) return;
-    const gl = this.gl;
     const [sx, sy] = w2s(p.x, p.y, 0);
     const env = this._envTint || [1, 1, 1];
     const t = p.tint || [1, 1, 1];
     const cr = Math.min(1.2, t[0] * env[0]), cg = Math.min(1.2, t[1] * env[1]), cb = Math.min(1.2, t[2] * env[2]);
     const img = prop.image;
     const aspect = (img.naturalWidth || img.width || 384) / (img.naturalHeight || img.height || 218);
-    let tex = this.atlasTex[p.key];
-    if (!tex) {
-      if (!this._propTex[p.key]) this._propTex[p.key] = this._texFromImage(prop.image, true);
-      tex = this._propTex[p.key];
-    }
     const flip = !!(p.flipY || prop.flipY);
     const v0 = flip ? 1 : 0, v1 = flip ? 0 : 1;
     const angleDeg = p.angleDeg !== undefined ? p.angleDeg : prop.angleDeg;
-    this.n8 = 0;
     if (angleDeg === undefined) {
-      // 수평 소품: 아래 중앙 앵커 (모래주머니)
+      // 수평 소품: 아래 중앙 앵커 (모래주머니 · 야전 텐트)
       const worldW = p.worldW || prop.worldW || 1.9;
       const wpx = worldW * cam.S;
       const hpx = wpx / aspect;
@@ -1091,10 +1220,8 @@ export class Renderer {
       this._v8(BR[0], BR[1], 1, v1, cr, cg, cb, 1);
       this._v8(BL[0], BL[1], 0, v1, cr, cg, cb, 1);
     }
-    gl.useProgram(this.p.sprite);
-    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
-    this._uploadDraw8(this.p.sprite, tex, this.n8);
   }
+
 
   // ---------- 비 오버레이 ----------
   _drawRain(w, cam) {

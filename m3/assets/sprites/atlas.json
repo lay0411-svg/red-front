@@ -1,7 +1,7 @@
 {
  "version": 1,
  "source": "ai",
- "note": "M3: M2.5 AI 실사 스프라이트(병사 5역할·지프) 그대로 재사용 + M3 설치형 모래주머니 스프라인(sandbag.png) 추가. 대형 배경은 bg_normandy.jpg + detail_ground.jpg.",
+ "note": "M4-B: M2.5 AI 실사 스프라이트(병사 5역할·지프) + M3 모래주머니(sandbag.png) + M4-B 야전 텐트 3단계×2팀(tent_*_0/1/2.png) · 전투기 실루엣(fighter.png) 추가. 대형 배경은 bg_normandy.jpg(160×160m 매핑) + detail_ground.jpg.",
  "cell": 128,
  "mode": "combined",
  "sheets": {
@@ -173,6 +173,62 @@
    "aoRyM": 0.34,
    "aoDyM": 0.0,
    "label": "모래주머니 엄폐물(설치형 25 CP)"
+  },
+  "tent_ally_0": {
+   "sheet": "tent_ally_0.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 아군 뼈대 (HP 140)"
+  },
+  "tent_ally_1": {
+   "sheet": "tent_ally_1.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 아군 반완성 (HP 140)"
+  },
+  "tent_ally_2": {
+   "sheet": "tent_ally_2.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 아군 완성 · 리스폰 거점 (HP 140)"
+  },
+  "tent_axis_0": {
+   "sheet": "tent_axis_0.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 적군 뼈대 (HP 140)"
+  },
+  "tent_axis_1": {
+   "sheet": "tent_axis_1.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 적군 반완성 (HP 140)"
+  },
+  "tent_axis_2": {
+   "sheet": "tent_axis_2.png",
+   "worldW": 3.2,
+   "aoRxM": 1.55,
+   "aoRyM": 0.5,
+   "aoDyM": 0.05,
+   "label": "야전 텐트 · 적군 완성 · 리스폰 거점 (HP 140)"
+  },
+  "fighter": {
+   "sheet": "fighter.png",
+   "worldW": 7.0,
+   "aoRxM": 0.6,
+   "aoRyM": 0.2,
+   "aoDyM": 0.0,
+   "label": "전투기 공수·기총 소사 실루엣"
   }
  }
 }
