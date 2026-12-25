@@ -93,6 +93,36 @@ export class Fallback2D {
       }
     }
 
+    // M2.5 접지 AO + 315° 방향 그림자 (2D 폴백 — 반지름·알파는 WebGL2 와 동일 수치)
+    const aoEllipse = (cx, cy, rx, ry, col, a) => {
+      if (a <= 0.004 || rx <= 0) return;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(1, Math.max(0.05, ry / rx));
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${a.toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(${col[0]},${col[1]},${col[2]},${(a * 0.30).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    const shA = 0.32 * (1 + 0.1 * (w.rainAmt || 0)) * (1 - 0.5 * (w.nightAmt || 0));
+    for (const u of frame.units) {
+      const [sx, sy] = w2s(u.x, u.y, 0);
+      const sc = u.scale || 1;
+      aoEllipse(sx, sy, 0.42 * sc * cam.S, 0.42 * sc * cam.S * SIN50, [8, 8, 7], 0.45 * (u.dead ? 0.8 : 1) * (u.alpha === undefined ? 1 : u.alpha));
+      const [tx, ty] = w2s(u.x + 0.18 * sc, u.y + 0.10 * sc, 0);
+      aoEllipse(tx, ty, 0.30 * sc * cam.S, 0.14 * sc * cam.S, [5, 6, 7], shA);
+    }
+    for (const p of frame.props || []) {
+      const prop = (this.manifest.props || {})[p.key]; if (!prop) continue;
+      const [sx, sy] = w2s(p.x, p.y + (prop.aoDyM || 0), 0);
+      const prx = (prop.aoRxM || 1.85) * cam.S, pry = (prop.aoRyM || 0.62) * cam.S;
+      aoEllipse(sx, sy, prx, pry, [8, 8, 7], 0.45);
+      const [tx, ty] = w2s(p.x + 0.18, p.y + (prop.aoDyM || 0) + 0.10, 0);
+      aoEllipse(tx, ty, prx * 0.9, pry * 0.9, [5, 6, 7], shA);
+    }
+
     // 스프라이트 (y 정렬)
     const items = [];
     for (const u of frame.units) items.push({ y: u.y, u });
@@ -128,9 +158,21 @@ export class Fallback2D {
       } else {
         const prop = (m.props || {})[it.p.key];
         if (!prop || !prop.image) continue;
-        const wpx = (prop.worldW || 1.9) * cam.S, hpx = (prop.worldL || 3.5) * cam.S * SIN50;
         const [sx, sy] = w2s(it.p.x, it.p.y, 0);
-        ctx.drawImage(prop.image, sx - wpx / 2, sy - hpx, wpx, hpx);
+        const img = prop.image;
+        const aspect = (img.naturalWidth || img.width || 384) / (img.naturalHeight || img.height || 218);
+        if (prop.angleDeg === undefined) {
+          const wpx = (prop.worldW || 1.9) * cam.S, hpx = (prop.worldL || 3.5) * cam.S * SIN50;
+          ctx.drawImage(prop.image, sx - wpx / 2, sy - hpx, wpx, hpx);
+        } else {
+          const rad = prop.angleDeg * Math.PI / 180;
+          const wpx = (prop.worldL || 3.5) * cam.S * (prop.xScale || 1);
+          const hpx = wpx / aspect;
+          ctx.save();
+          ctx.translate(sx, sy); ctx.rotate(-rad);
+          ctx.drawImage(prop.image, -wpx / 2, -hpx, wpx, hpx);
+          ctx.restore();
+        }
       }
     }
 

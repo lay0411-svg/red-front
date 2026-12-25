@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "source": "placeholder",
-  "note": "임시 플레이스홀더(코드 생성 실루엣). Blender 렌더 아틀라스로 교체하면 source가 blender로 바뀝니다.",
+  "source": "ai",
+  "note": "M2.5 AI 실사 스프라이트(images 생성 4방향 S·SW·W·NW + 좌우 미러 SE·E·NE, N은 후면 대칭 합성). M3 에서 Blender 아틀라스로 교체 예정.",
   "cell": 128,
   "mode": "combined",
   "sheets": {
-    "soldiers": "soldier_placeholder_atlas.png"
+    "soldiers": "soldier_ai_atlas.png"
   },
   "directionCount": 8,
   "directionOrder": [
@@ -25,6 +25,20 @@
     "fire",
     "dead"
   ],
+  "generatedDirections": [
+    "S",
+    "SW",
+    "W",
+    "NW"
+  ],
+  "mirroredDirections": [
+    "SE",
+    "E",
+    "NE"
+  ],
+  "synthesizedDirections": [
+    "N"
+  ],
   "layout": {
     "columns": 8,
     "columnIsDirection": true,
@@ -37,7 +51,7 @@
       "rows": 5,
       "team": 0,
       "kind": "rifle",
-      "label": "아군 소총수(임시)",
+      "label": "아군 소총수 · AI 실사 (M1 개런드·올리브드랩)",
       "heightM": 1.75,
       "footY": 116
     },
@@ -47,7 +61,7 @@
       "rows": 5,
       "team": 0,
       "kind": "medic",
-      "label": "아군 의무병(임시·흰 완장)",
+      "label": "아군 의무병 · AI 실사 (흰 완장만·적십자 없음)",
       "heightM": 1.75,
       "footY": 116
     },
@@ -57,7 +71,7 @@
       "rows": 5,
       "team": 0,
       "kind": "mg",
-      "label": "아군 기관총수(임시)",
+      "label": "아군 기관총수 · AI 실사 (M1919·탄띠)",
       "heightM": 1.75,
       "footY": 116
     },
@@ -67,7 +81,7 @@
       "rows": 5,
       "team": 0,
       "kind": "radio",
-      "label": "아군 무전병(임시·무전기 배낭)",
+      "label": "아군 무전병 · AI 실사 (무전기 배낭·채찍 안테나)",
       "heightM": 1.75,
       "footY": 116
     },
@@ -77,7 +91,7 @@
       "rows": 5,
       "team": 1,
       "kind": "enemy_rifle",
-      "label": "적군 소총수(임시)",
+      "label": "독일군 소총수(axis_rifle) · AI 실사 (필드그레이·슈탈헬름·Kar98k)",
       "heightM": 1.75,
       "footY": 116
     }
@@ -86,13 +100,71 @@
     "x": 64,
     "y": 116
   },
+  "cells": "128×128 RGBA, 1024×3200",
+  "blending": {
+    "ao": {
+      "rx_m": 0.42,
+      "ryRatio": 0.76604,
+      "alpha": 0.45
+    },
+    "shadow": {
+      "sunDeg": 315,
+      "offX_m": 0.18,
+      "offY_m": 0.1,
+      "rx_m": 0.3,
+      "ry_m": 0.14,
+      "alpha": 0.32,
+      "nightMul": 0.5,
+      "rainMul": 1.1
+    },
+    "envTint": {
+      "day": [
+        0.96,
+        0.94,
+        0.88
+      ],
+      "rain": [
+        0.82,
+        0.86,
+        0.86
+      ],
+      "night": [
+        0.6,
+        0.64,
+        0.74
+      ]
+    },
+    "envTintNote": "밤 0.45/0.50/0.60 은 실화면에서 유닛이 순흑 실루엣으로 죽어 0.60/0.64/0.74 로 미세 보정(2026-12-25 M2.5 검수)",
+    "rimLight": {
+      "corner": "top-left",
+      "px": 1.5,
+      "alpha": 0.35
+    },
+    "footDirt": {
+      "px": "3-4",
+      "alpha": 0.55,
+      "color": "#2a2620",
+      "mix": 0.2
+    }
+  },
   "props": {
     "jeep": {
-      "sheet": "jeep_willys_placeholder.png",
+      "sheet": "jeep_willys.png",
       "worldW": 1.9,
       "worldL": 3.5,
-      "flipY": true,
-      "label": "윌리스 지프(임시·험비 아님)"
+      "angleDeg": 10,
+      "xScale": 0.95,
+      "aoRxM": 1.85,
+      "aoRyM": 0.62,
+      "aoDyM": -0.75,
+      "flipY": false,
+      "headlight": {
+        "dx": 1.45,
+        "dy": -0.25,
+        "z": 0.5,
+        "radius": 2.3
+      },
+      "label": "윌리스 지프 · AI 실사 (험비 아님·오픈탑)"
     }
   }
 }

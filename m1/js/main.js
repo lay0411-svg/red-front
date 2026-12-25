@@ -97,9 +97,12 @@ function mixWeather() {
     p[key] = A[key] + (B[key] - A[key]) * k;
   }
   p.fogColor = [0, 1, 2].map((i) => A.fogColor[i] + (B.fogColor[i] - A.fogColor[i]) * k);
+  // M2.5 환경 틴트(vertex color 곱) — 낮 [0.96,0.94,0.88] · 비 [0.82,0.86,0.86] · 밤 [0.45,0.50,0.60]
+  const eA = A.envTint || [1, 1, 1], eB = B.envTint || [1, 1, 1];
+  p.envTint = [0, 1, 2].map((i) => eA[i] + (eB[i] - eA[i]) * k);
   return {
     prev: state.weatherPrev, cur: state.weather, lutMix: k, params: p,
-    rainAmt: p.rain, wetAmt: p.rain, nightAmt: p.night, cloudAmt: p.cloud,
+    rainAmt: p.rain, wetAmt: p.rain, nightAmt: p.night, cloudAmt: p.cloud, envTint: p.envTint,
   };
 }
 
@@ -750,6 +753,8 @@ async function init() {
     if (atlas.isBlender) {
       el.badge.textContent = "Blender 아틀라스 렌더 적용됨";
       el.badge.classList.add("blender");
+    } else if (atlas.source === "ai") {
+      el.badge.textContent = "AI 실사 스프라이트 · Blender 최종 교체 전" + (backend2d ? " · Canvas2D 폴백" : "");
     } else {
       el.badge.textContent = "임시 스프라이트 · 플레이스홀더" + (backend2d ? " · Canvas2D 폴백" : "");
     }

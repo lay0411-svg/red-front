@@ -13,8 +13,9 @@ export const WORLD_H = 1688 / (44 * SIN50);          // 50.082 m
 // 중앙 교차로 거점 (배경 780×1688 기준 도로 교차점 부근)
 export const OBJECTIVE = { x: 0.5, y: 5.8, r: 3.1, name: "중앙 교차로" };
 
-// 윌리스 지프(험비 아님) — 분대 뒤편(텐트 옆 흙마당) 대피용 엄폐물. 지면 아래 중앙 앵커.
-export const JEEP = { key: "jeep", x: -4.1, y: -4.4, flipY: true, tint: [1.0, 1.0, 0.97] };
+// 윌리스 지프(험비 아님) — M2.5: 코볼 도로 가장자리(교차로 좌측 도로변)로 이동.
+// 지면 아래 중앙 앵커, 도로 축 우상향 10° 회전 + x-scale 0.95 (renderer._drawProp).
+export const JEEP = { key: "jeep", x: -3.55, y: 4.45, angleDeg: 10, xScale: 0.95, flipY: false, tint: [1.0, 1.0, 1.0] };
 export const PROPS = [JEEP];
 
 // 규칙 상수
@@ -372,7 +373,7 @@ export class Sim {
   _inCover(u) {
     if (u.team === 0) {
       const sandbag = u.y <= 0.9 && u.y >= -2.2 && Math.abs(u.x) <= 4.9;
-      const jeep = Math.abs(u.x - JEEP.x) <= 1.85 && u.y <= JEEP.y - 2.7 && u.y >= JEEP.y - 5.6;
+      const jeep = Math.abs(u.x - JEEP.x) <= 1.85 && u.y <= JEEP.y - 2.7 && u.y >= JEEP.y - 5.6;   // 지프 뒤(북쪽) 엄폐 띠 — JEEP 좌표 연동 이동
       return sandbag || jeep;
     }
     return u.state === "cover";

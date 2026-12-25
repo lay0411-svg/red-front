@@ -17,10 +17,18 @@ export const WORLD_W = 780 / 44;                     // 17.727 m  (배경 780px 
 export const WORLD_H = 1688 / (44 * SIN50);          // 50.082 m
 
 // 날씨 프리셋 수치는 Hark/Claude 설계안 + generate_luts.py 주석 기준
+// M2.5: envTint — 유닛·지프 vertex color 에 곱하는 환경광 보정(장면 LUT 와 이중 보정 금지, scene FBO 안에서 LUT 를 먼저 받음)
 export const WEATHER = {
-  day:   { rain: 0.0, cloud: 1.00, vig: 0.28, grain: 0.045, fog: 0.18, fogColor: [0.725, 0.737, 0.706], lightPre: 0.42, lightPost: 0.90, bloom: 0.32, night: 0.0 },
-  rain:  { rain: 1.0, cloud: 0.85, vig: 0.38, grain: 0.060, fog: 0.35, fogColor: [0.494, 0.522, 0.502], lightPre: 0.40, lightPost: 1.00, bloom: 0.34, night: 0.0 },
-  night: { rain: 1.0, cloud: 0.35, vig: 0.48, grain: 0.070, fog: 0.30, fogColor: [0.102, 0.129, 0.149], lightPre: 0.68, lightPost: 0.95, bloom: 0.30, night: 1.0 },
+  day:   { rain: 0.0, cloud: 1.00, vig: 0.28, grain: 0.045, fog: 0.18, fogColor: [0.725, 0.737, 0.706], lightPre: 0.42, lightPost: 0.90, bloom: 0.32, night: 0.0, envTint: [0.96, 0.94, 0.88] },
+  rain:  { rain: 1.0, cloud: 0.85, vig: 0.38, grain: 0.060, fog: 0.35, fogColor: [0.494, 0.522, 0.502], lightPre: 0.40, lightPost: 1.00, bloom: 0.34, night: 0.0, envTint: [0.82, 0.86, 0.86] },
+  night: { rain: 1.0, cloud: 0.35, vig: 0.48, grain: 0.070, fog: 0.30, fogColor: [0.102, 0.129, 0.149], lightPre: 0.68, lightPost: 0.95, bloom: 0.30, night: 1.0, envTint: [0.60, 0.64, 0.74] },
+};
+// ※ 밤 envTint: 합의값 [0.45,0.50,0.60] 은 실화면에서 유닛이 순흑 실루엣으로 죽어 2026-12-25 검수에서 [0.60,0.64,0.74] 로 미세 보정.
+
+// M2.5 동화(Blending) 상수 — room 0c7c82ce3f5c 합의 수치
+export const BLEND = {
+  ao: { rxM: 0.42, ryRatio: 0.76604, alpha: 0.45 },
+  shadow: { offX: 0.18, offY: 0.10, rxM: 0.30, ryM: 0.14, alpha: 0.32, nightMul: 0.5, rainMul: 1.1 },
 };
 
 // ------------------------------------------------------------------ GLSL
@@ -534,6 +542,8 @@ export class Renderer {
       return [cxp + dx * cR - dy * sR, cyp + dx * sR + dy * cR];
     };
     this._w2s = w2s;
+    // 환경 틴트(날씨 프리셋 보간값). 없으면 night/rain 양으로 계산.
+    this._envTint = w.envTint || this._envTintFor(w);
 
     // ================= 1) SCENE FBO =================
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fb);
@@ -583,6 +593,9 @@ export class Renderer {
     for (const p of frame.props || []) items.push({ kind: "prop", y: p.y, p });
     items.sort((a, b) => a.y - b.y);
 
+    // 1c-0) M2.5 접지 AO + 315° 방향 그림자 — 스프라이트 y정렬 직전에 지면 쿼드로 깔아 둔다
+    this._drawContactShadows(items, frame, cam, w2s);
+
     gl.useProgram(this.p.sprite);
     gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), cssW, cssH);
     for (const it of items) {
@@ -626,8 +639,12 @@ export class Renderer {
       const fl = 0.92 + 0.05 * Math.sin(frame.time * 11.3) + 0.03 * Math.sin(frame.time * 23.7 + 1.7);
       // 텐트 입구 등불 (2,700K 계열 랜턴)
       lights.push({ x: 3.65, y: -2.55, z: 0.8, radius: 3.2, color: [1.0, 0.68, 0.30], intensity: 0.58 * fl * w.nightAmt, wet: 1 });
-      // 윌리스 지프 전조등 (두 등 사이 중앙 1개 점광원 + 약한 반사)
-      lights.push({ x: -4.10, y: -4.95, z: 0.5, radius: 2.3, color: [1.0, 0.90, 0.72], intensity: 0.46 * w.nightAmt, wet: 1 });
+      // 윌리스 지프 전조등 (지프 위치·회전에 연동 — 차 앞쪽으로 이동)
+      const jp = (frame.props || []).find((p) => p.key === "jeep");
+      if (jp) {
+        const hl = ((this.manifest.props || {}).jeep || {}).headlight || { dx: 1.45, dy: -0.25, z: 0.5, radius: 2.3 };
+        lights.push({ x: jp.x + hl.dx, y: jp.y + hl.dy, z: hl.z || 0.5, radius: hl.radius || 2.3, color: [1.0, 0.90, 0.72], intensity: 0.46 * w.nightAmt, wet: 1 });
+      }
     }
     for (const L of frame.lights) {
       const k = Math.max(0, L.ttl / L.life);
@@ -814,6 +831,76 @@ export class Renderer {
     }
   }
 
+  // ---------- M2.5 접지 AO + 방향 그림자 ----------
+  _envTintFor(w) {
+    // w.day/rain/night 비율 없이 nightAmt·rainAmt 로 보간
+    const d = WEATHER.day.envTint, r = WEATHER.rain.envTint, n = WEATHER.night.envTint;
+    const ra = Math.max(0, Math.min(1, w.rainAmt || 0));
+    const na = Math.max(0, Math.min(1, w.nightAmt || 0));
+    const out = [0, 1, 2].map((i) => {
+      const t = d[i] + (r[i] - d[i]) * ra;
+      return t + (n[i] - t) * na;
+    });
+    return out;
+  }
+
+  _drawContactShadows(items, frame, cam, w2s) {
+    const gl = this.gl;
+    if (!items.length) return;
+    const w = frame.weather;
+    const A = BLEND.ao, SH = BLEND.shadow;
+    const S = cam.S;
+    // 비 오면 젖은 흙 → 그림자 α×1.1, 밤 → α×0.5 (확정 수치)
+    const shA = SH.alpha * (1 + (SH.rainMul - 1) * Math.max(0, Math.min(1, w.rainAmt || 0))) * (1 - (1 - SH.nightMul) * Math.max(0, Math.min(1, w.nightAmt || 0)));
+    const aoCol = [0.045, 0.045, 0.04];
+    const shCol = [0.03, 0.035, 0.04];
+    this.n8 = 0;
+    // 1) 접지 AO — 유닛 발밑 rx 0.42m×S, ry = rx×0.76604, 중심 α0.45 → 0
+    for (const it of items) {
+      let x, y, rx, ry, a;
+      if (it.kind === "unit") {
+        const u = it.u;
+        const sc = u.scale || 1;
+        x = u.x; y = u.y;
+        rx = A.rxM * sc * S;
+        ry = rx * A.ryRatio;
+        a = A.alpha * (u.dead ? 0.8 : 1) * (u.alpha === undefined ? 1 : u.alpha);
+      } else {
+        const prop = (this.manifest.props || {})[it.p.key];
+        if (!prop) continue;
+        x = it.p.x; y = it.p.y + (prop.aoDyM || 0);
+        rx = (prop.aoRxM || 1.85) * S; ry = (prop.aoRyM || 0.62) * S;
+        a = A.alpha;
+      }
+      if (a <= 0.004) continue;
+      const [sx, sy] = w2s(x, y, 0);
+      this._quad8(sx - rx, sy - ry, sx + rx, sy + ry, 0, 0, 1, 1, aoCol[0], aoCol[1], aoCol[2], a);
+    }
+    // 2) 315° 태양 → 화면 우하단 방향 그림자: 오프셋 (+0.18m, +0.10m), rx 0.30m, ry 0.14m, α0.32
+    if (shA > 0.004) {
+      for (const it of items) {
+        let x, y, rx, ry;
+        if (it.kind === "unit") {
+          const u = it.u;
+          const sc = u.scale || 1;
+          x = u.x + SH.offX * sc; y = u.y + SH.offY * sc;
+          rx = SH.rxM * sc * S; ry = SH.ryM * sc * S;
+        } else {
+          const prop = (this.manifest.props || {})[it.p.key];
+          if (!prop) continue;
+          x = it.p.x + SH.offX; y = it.p.y + (prop.aoDyM || 0) + SH.offY;
+          rx = (prop.aoRxM || 1.85) * 0.9 * S; ry = (prop.aoRyM || 0.62) * 0.9 * S;
+        }
+        const [sx, sy] = w2s(x, y, 0);
+        this._quad8(sx - rx, sy - ry, sx + rx, sy + ry, 0, 0, 1, 1, shCol[0], shCol[1], shCol[2], shA);
+      }
+    }
+    if (this.n8 === 0) return;
+    gl.useProgram(this.p.soft);
+    gl.uniform2f(gl.getUniformLocation(this.p.soft, "uRes"), this.cssW, this.cssH);
+    this._uploadDraw8(this.p.soft, undefined, this.n8);
+  }
+
   // ---------- UI 오버레이: 피격/선택 시에만 작은 미니 체력바 + 집중 사격 조준 틱(2px) ----------
   _drawOverlayHud(frame, cam, w2s) {
     const items = [];
@@ -888,10 +975,11 @@ export class Renderer {
     const x1 = x0 + heightPx, y1 = y0 + heightPx;
 
     const tint = u.tint || [1, 1, 1];
+    const env = this._envTint || [1, 1, 1];        // 날씨 환경 틴트(vertex color 곱, 이중 보정 없음)
     // 피격 플래시(0.1s) · 사망 후에는 어두운 잔류 실루엣
     const flash = u.hitT > 0 && !u.dead ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
     const dk = u.dead ? 0.72 : 1.0;
-    const r = Math.min(1.2, tint[0] * dk + flash), g = Math.min(1.2, tint[1] * dk + flash * 0.9), b = Math.min(1.2, tint[2] * dk + flash * 0.75);
+    const r = Math.min(1.2, tint[0] * env[0] * dk + flash), g = Math.min(1.2, tint[1] * env[1] * dk + flash * 0.9), b = Math.min(1.2, tint[2] * env[2] * dk + flash * 0.75);
     const alpha = u.alpha === undefined ? 1 : u.alpha;
     if (alpha <= 0.01) return;
 
@@ -951,20 +1039,42 @@ export class Renderer {
     const prop = (m.props || {})[p.key];
     if (!prop || !prop.image) return;
     const gl = this.gl;
-    const wpx = (prop.worldW || 1.9) * cam.S;
-    const hpx = (prop.worldL || 3.5) * cam.S * SIN50;
-    const [sx, sy] = w2s(p.x, p.y, 0);     // 아래 중앙 앵커
-    const x0 = sx - wpx / 2, y0 = sy - hpx, x1 = sx + wpx / 2, y1 = sy;
+    const [sx, sy] = w2s(p.x, p.y, 0);     // 아래 중앙 앵커 (지면 접지점)
+    const env = this._envTint || [1, 1, 1];
     const t = p.tint || [1, 1, 1];
-    const flip = !!(p.flipY || prop.flipY);
-    const v0 = flip ? 1 : 0, v1 = flip ? 0 : 1;
+    const cr = Math.min(1.2, t[0] * env[0]), cg = Math.min(1.2, t[1] * env[1]), cb = Math.min(1.2, t[2] * env[2]);
+    const img = prop.image;
+    const aspect = (img.naturalWidth || img.width || 384) / (img.naturalHeight || img.height || 218);
     let tex = this.atlasTex[p.key];
     if (!tex) {
       if (!this._jeepTex) this._jeepTex = this._texFromImage(prop.image, true);
       tex = this._jeepTex;
     }
+    const flip = !!(p.flipY || prop.flipY);
+    const v0 = flip ? 1 : 0, v1 = flip ? 0 : 1;
+    const angleDeg = p.angleDeg !== undefined ? p.angleDeg : prop.angleDeg;
     this.n8 = 0;
-    this._quad8(x0, y0, x1, y1, 0, v0, 1, v1, t[0], t[1], t[2], 1);
+    if (angleDeg === undefined) {
+      // 구형(세로 지프) 경로 유지
+      const wpx = (prop.worldW || 1.9) * cam.S;
+      const hpx = (prop.worldL || 3.5) * cam.S * SIN50;
+      this._quad8(sx - wpx / 2, sy - hpx, sx + wpx / 2, sy, 0, v0, 1, v1, cr, cg, cb, 1);
+    } else {
+      // M2.5 가로 지프: 도로 축 우상향 angleDeg(10°) 회전 + x-scale 0.95 원근 보정
+      const xs = (p.xScale !== undefined ? p.xScale : (prop.xScale || 1));
+      const rad = angleDeg * Math.PI / 180;
+      const wpx = (prop.worldL || 3.5) * cam.S * xs;
+      const hpx = wpx / aspect;                     // 스프라이트 원본 비율 유지
+      const c = Math.cos(rad), s = Math.sin(rad);
+      const rot = (x, y) => [sx + x * c + y * s, sy - x * s + y * c];   // 화면 CCW 회전 (y 아래)
+      const TL = rot(-wpx / 2, -hpx), TR = rot(wpx / 2, -hpx), BR = rot(wpx / 2, 0), BL = rot(-wpx / 2, 0);
+      this._v8(TL[0], TL[1], 0, v0, cr, cg, cb, 1);
+      this._v8(TR[0], TR[1], 1, v0, cr, cg, cb, 1);
+      this._v8(BR[0], BR[1], 1, v1, cr, cg, cb, 1);
+      this._v8(TL[0], TL[1], 0, v0, cr, cg, cb, 1);
+      this._v8(BR[0], BR[1], 1, v1, cr, cg, cb, 1);
+      this._v8(BL[0], BL[1], 0, v1, cr, cg, cb, 1);
+    }
     gl.useProgram(this.p.sprite);
     gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
     this._uploadDraw8(this.p.sprite, tex, this.n8);
