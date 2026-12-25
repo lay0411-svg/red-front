@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b0d0f">
-<title>붉은 전선 M1 · WebGL2 수직 슬라이스 (임시 스프라이트)</title>
+<title>붉은 전선 M2 · 분대 전술 플레이어블 (임시 스프라이트)</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -12,7 +12,6 @@
     --ink-dim: #9d988c;
     --amber: #c9a35a;
     --amber-hi: #f0d79a;
-    --olive: #6e6a4e;
     --panel: rgba(12, 14, 14, 0.78);
     --line: rgba(201, 194, 174, 0.32);
     --safe-b: env(safe-area-inset-bottom, 0px);
@@ -22,101 +21,160 @@
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: #0b0d0f; color: var(--ink); overflow: hidden;
+    overscroll-behavior: none;
     font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
-    -webkit-user-select: none; user-select: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   #gl {
     position: fixed; inset: 0; width: 100%; height: 100%; display: block;
     touch-action: none; background: #1e201c;
   }
+
+  /* ---------- 상단: 얇게 — 게임 상태 줄 + 우측 컴팩트 토글(날씨·배율) ---------- */
   #topbar {
     position: fixed; left: 0; right: 0; top: 0; z-index: 5;
-    padding: calc(8px + var(--safe-t)) 12px 22px;
-    background: linear-gradient(rgba(6, 8, 9, 0.82), rgba(6, 8, 9, 0.42) 62%, rgba(6, 8, 9, 0));
+    padding: calc(6px + var(--safe-t)) 10px 16px;
+    background: linear-gradient(rgba(6, 8, 9, 0.82), rgba(6, 8, 9, 0.36) 68%, rgba(6, 8, 9, 0));
     pointer-events: none;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
   }
-  #titleRow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  #title { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: #ece5d2; text-shadow: 0 1px 3px #000; }
-  #title span { font-size: 11px; font-weight: 600; color: var(--ink-dim); letter-spacing: 0; }
+  #leftCol { min-width: 0; flex: 1 1 auto; }
+  #titleRow { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  #title { font-size: 13px; font-weight: 800; letter-spacing: -0.02em; color: #ece5d2; text-shadow: 0 1px 3px #000; }
+  #title span { font-size: 9.5px; font-weight: 600; color: var(--ink-dim); letter-spacing: 0; }
   #badge {
-    display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 3px;
-    font-size: 10px; font-weight: 700; letter-spacing: 0.01em;
-    color: var(--amber-hi); border: 1px solid rgba(201, 163, 90, 0.75);
-    background: rgba(20, 18, 12, 0.72);
+    display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 3px;
+    font-size: 9px; font-weight: 700; letter-spacing: 0.01em;
+    color: var(--amber-hi); border: 1px solid rgba(201, 163, 90, 0.6);
+    background: rgba(20, 18, 12, 0.62);
   }
   #badge.blender { color: #b7e0b0; border-color: rgba(146, 196, 137, 0.75); background: rgba(12, 22, 12, 0.72); }
-  #perfRow { margin-top: 4px; font: 600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfc8b3; opacity: 0.92; text-shadow: 0 1px 2px #000; }
-  #hint { margin-top: 2px; font-size: 10px; color: #b8b09c; opacity: 0.85; text-shadow: 0 1px 2px #000; }
+  #gameLine { margin-top: 4px; font-size: 12px; font-weight: 800; color: #f1e9d2; letter-spacing: -0.01em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  #objRow { margin-top: 3px; display: flex; align-items: center; gap: 6px; max-width: 216px; }
+  #objLabel { font-size: 10px; font-weight: 700; color: #d6cfb9; text-shadow: 0 1px 2px #000; min-width: 58px; }
+  #objTrack {
+    flex: 1 1 auto; height: 6px; border-radius: 3px; overflow: hidden;
+    background: rgba(10, 12, 11, 0.72); border: 1px solid rgba(201, 194, 174, 0.32);
+  }
+  #objFill { height: 100%; width: 50%; background: linear-gradient(90deg, #7a5a36, #b7a35c); transition: width 0.15s linear; }
+  #objRow.threat #objFill { background: linear-gradient(90deg, #6e2e20, #c05a3c); }
+  #perfRow { margin-top: 3px; font: 600 9.5px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfc8b3; opacity: 0.88; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 
-  #bottom {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-    padding: 26px 10px calc(8px + var(--safe-b));
-    background: linear-gradient(rgba(6, 8, 9, 0), rgba(6, 8, 9, 0.72) 34%, rgba(6, 8, 9, 0.92));
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .row { display: flex; align-items: center; gap: 6px; }
-  .lbl { flex: 0 0 30px; font-size: 10px; font-weight: 700; color: var(--ink-dim); letter-spacing: 0.02em; }
-  button {
-    appearance: none; -webkit-appearance: none;
-    flex: 1 1 0; min-height: 42px; padding: 0 6px; border-radius: 6px;
-    border: 1px solid var(--line); background: rgba(22, 24, 22, 0.78); color: var(--ink);
-    font-family: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.02em;
-    touch-action: manipulation; cursor: pointer; white-space: nowrap;
+  #rightCol { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; pointer-events: auto; flex: 0 0 auto; }
+  .miniRow { display: flex; gap: 3px; align-items: center; }
+  .miniRow .lbl { font-size: 8.5px; font-weight: 700; color: var(--ink-dim); margin-right: 1px; text-shadow: 0 1px 2px #000; }
+  .miniRow button {
+    flex: 0 0 auto; min-width: 34px; min-height: 28px; padding: 0 6px; border-radius: 5px;
+    border: 1px solid var(--line); background: rgba(16, 18, 17, 0.72); color: var(--ink);
+    font-family: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap;
+    touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
     transition: background 0.12s, border-color 0.12s, transform 0.06s;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   }
-  button:active { transform: translateY(1px); }
-  button.on {
-    background: linear-gradient(#7c7754, #57543c);
-    border-color: var(--amber); color: #fbf3dc;
+  .miniRow button:active { transform: translateY(1px); }
+  .miniRow button.on {
+    background: linear-gradient(#7c7754, #57543c); border-color: var(--amber); color: #fbf3dc;
     box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.22), 0 0 10px rgba(201, 163, 90, 0.22);
   }
-  #combatBtn {
-    flex: 1 1 auto; min-height: 46px; font-size: 15px; font-weight: 800; letter-spacing: 0.02em;
-    background: linear-gradient(#82401f, #4e2412); border-color: #cf8642; color: #ffe9c8;
-    box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.2);
+
+  /* ---------- 하단: 행동 버튼 3개만 ---------- */
+  #bottom {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 16px 8px calc(6px + var(--safe-b));
+    background: linear-gradient(rgba(6, 8, 9, 0), rgba(6, 8, 9, 0.66) 42%, rgba(6, 8, 9, 0.9));
+    display: flex; flex-direction: column; gap: 5px; pointer-events: none;
   }
-  #combatBtn.active { background: linear-gradient(#5e2a14, #3a180c); border-color: #ffb463; color: #fff0d6; }
-  #note {
-    font-size: 9.5px; line-height: 1.35; color: #a39d90; letter-spacing: -0.01em;
-    text-shadow: 0 1px 2px #000;
+  #aimBanner {
+    display: none; padding: 0 4px; font-size: 10.5px; font-weight: 700; color: #ffe2b4;
+    text-shadow: 0 1px 2px #000; text-align: center;
   }
-  #note b { color: #c9c2ae; font-weight: 700; }
-  @media (max-height: 700px) {
-    #note { display: none; }
-    button { min-height: 38px; }
+  #aimBanner.show { display: block; }
+  #actionRow { display: flex; gap: 6px; pointer-events: auto; }
+  #actionRow button {
+    flex: 1 1 0; min-height: 48px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line);
+    background: linear-gradient(rgba(30, 32, 28, 0.86), rgba(16, 18, 16, 0.86)); color: var(--ink);
+    font-family: inherit; font-size: 12.5px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap;
+    touch-action: manipulation; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    transition: background 0.12s, border-color 0.12s, transform 0.06s, opacity 0.12s;
+  }
+  #actionRow button:active { transform: translateY(1px); }
+  #actionRow button.armed {
+    background: linear-gradient(#7c4a1e, #4a2a12); border-color: #e8a04e; color: #fff0d2;
+    box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.2), 0 0 12px rgba(232, 160, 78, 0.35);
+  }
+  #actionRow button.cooling { opacity: 0.55; }
+  #hint { font-size: 9px; line-height: 1.3; color: #a8a294; letter-spacing: -0.01em; text-shadow: 0 1px 2px #000; text-align: center; }
+
+  /* ---------- 승리/패배 오버레이 ---------- */
+  #overlay {
+    position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center;
+    background: rgba(4, 6, 6, 0.62); padding: 20px;
+  }
+  #overlay[hidden] { display: none; }
+  #overCard {
+    width: 100%; max-width: 330px; border: 1px solid rgba(201, 163, 90, 0.55); border-radius: 10px;
+    background: rgba(14, 16, 15, 0.94); padding: 18px 16px 14px; text-align: center;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  }
+  #overTitle { font-size: 19px; font-weight: 900; color: #f4ead0; letter-spacing: -0.02em; }
+  #overSub { margin-top: 8px; font-size: 12px; color: #c9c2ae; line-height: 1.45; }
+  #overBtns { margin-top: 14px; display: flex; gap: 8px; }
+  #overBtns button {
+    flex: 1 1 0; min-height: 46px; border-radius: 7px; border: 1px solid var(--line);
+    background: rgba(26, 28, 25, 0.9); color: var(--ink); font-family: inherit; font-size: 13.5px; font-weight: 800;
+    cursor: pointer; touch-action: manipulation;
+  }
+  #overBtns button.primary { background: linear-gradient(#7c7754, #57543c); border-color: var(--amber); color: #fbf3dc; }
+  #overBtns button[hidden] { display: none; }
+  @media (max-height: 680px) {
+    #hint { display: none; }
+    #actionRow button { min-height: 42px; }
   }
 </style>
 </head>
 <body>
-<canvas id="gl" aria-label="붉은 전선 M1 WebGL2 수직 슬라이스"></canvas>
+<canvas id="gl" aria-label="붉은 전선 M2 분대 전술 플레이어블"></canvas>
 
 <div id="topbar">
-  <div id="titleRow">
-    <div id="title">붉은 전선 <span>M1 · WebGL2 수직 슬라이스</span></div>
+  <div id="leftCol">
+    <div id="titleRow"><div id="title">붉은 전선 <span>M2 · 분대 전술 플레이어블</span></div></div>
+    <div id="badge" title="임시 스프라이트 · 플레이스홀더 (Blender 아틀라스 대기)">임시 스프라이트 · 플레이스홀더</div>
+    <div id="gameLine">웨이브 1/3 · 처치 0 · 점수 0 · 아군 5/5</div>
+    <div id="objRow"><span id="objLabel">거점 50%</span><div id="objTrack"><div id="objFill"></div></div></div>
+    <div id="perfRow">FPS -- · A안 40px · zoom 1.00×</div>
   </div>
-  <div id="badge">임시 스프라이트 · 플레이스홀더 (Blender 아틀라스 대기)</div>
-  <div id="perfRow">FPS -- · -- ms · A안 36px/m · zoom 1.00×</div>
-  <div id="hint">드래그: 카메라 이동 · 버튼: 날씨/배율/교전</div>
+  <div id="rightCol">
+    <div class="miniRow" id="weatherRow">
+      <button type="button" data-w="day" class="on">낮</button>
+      <button type="button" data-w="rain">비</button>
+      <button type="button" data-w="night">밤</button>
+    </div>
+    <div class="miniRow" id="zoomRow">
+      <button type="button" data-z="A" class="on">A 40px</button>
+      <button type="button" data-z="B">B 26px</button>
+      <button type="button" data-z="auto">자동줌</button>
+    </div>
+  </div>
 </div>
 
 <div id="bottom">
-  <div class="row" id="weatherRow">
-    <span class="lbl">날씨</span>
-    <button type="button" data-w="day" class="on">낮</button>
-    <button type="button" data-w="rain">비</button>
-    <button type="button" data-w="night">밤</button>
+  <div id="aimBanner"></div>
+  <div id="actionRow">
+    <button type="button" id="btnGrenade">수류탄</button>
+    <button type="button" id="btnMortar">박격포 14s</button>
+    <button type="button" id="btnMedic">응급치료</button>
   </div>
-  <div class="row" id="zoomRow">
-    <span class="lbl">배율</span>
-    <button type="button" data-z="A">A안 40px</button>
-    <button type="button" data-z="B">B안 26px</button>
-    <button type="button" data-z="auto" class="on">자동줌</button>
+  <div id="hint">땅 탭: 분대 이동 · 적 탭: 집중 사격 · 두 손가락: 확대/축소 · 드래그: 이동 · 더블탭: A안 복귀</div>
+</div>
+
+<div id="overlay" hidden>
+  <div id="overCard">
+    <div id="overTitle">승리</div>
+    <div id="overSub"></div>
+    <div id="overBtns">
+      <button type="button" id="btnContinue" class="primary">계속 플레이</button>
+      <button type="button" id="btnRestart">다시 시작</button>
+    </div>
   </div>
-  <div class="row">
-    <button type="button" id="combatBtn">⚔ 교전 발동</button>
-  </div>
-  <div id="note"><b>임시 플레이스홀더:</b> 코드로 그린 실루엣 스프라이트 · 윌리스 지프(험비 아님) · 의무병 흰 완장(적십자 없음) · 4 vs 4 자동 교전. Blender 아틀라스(<b>assets/sprites/*.png + atlas.json</b>)를 떨어뜨리면 그대로 교체됩니다.</div>
 </div>
 
 <script type="module" src="js/main.js"></script>

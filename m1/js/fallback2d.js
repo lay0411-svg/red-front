@@ -1,4 +1,5 @@
-// 붉은 전선 M1 — WebGL2 미지원 기기용 간단 Canvas2D 폴백 (조명·LUT 없이 표시만)
+// 붉은 전선 M2 — WebGL2 미지원 기기용 간단 Canvas2D 폴백 (조명·LUT 없이 표시만)
+// M2: 지면 마커(거점/이동/수류탄/박격포 예고/치료) · 미니 체력바 · 집중 조준 틱도 동일 규칙으로 그린다.
 import { dir8FromAngle } from "./atlas.js";
 
 const SIN50 = Math.sin(50 * Math.PI / 180);
@@ -33,6 +34,14 @@ export class Fallback2D {
     for (let i = 0; i < 140; i++) this.drops.push({ x: Math.random() * cw, y: Math.random() * ch, sp: 520 + Math.random() * 420, len: 10 + Math.random() * 20, a: 0.12 + Math.random() * 0.25 });
   }
 
+  _ellipseRing(ctx, sx, sy, rx, ry, color, lw) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   render(frame) {
     const ctx = this.ctx;
     const cam = frame.cam, w = frame.weather;
@@ -49,10 +58,40 @@ export class Fallback2D {
 
     // 배경 (오프스크린 베이스 레이어)
     const bg = this.images.bg;
-    const bgW = WORLD_W * cam.S * Math.cos(0); // 가로: S px/m
+    const bgW = WORLD_W * cam.S;
     const bgH = WORLD_H * cam.S * SIN50;
     const tl = w2s(-WORLD_W / 2, -WORLD_H / 2, 0);
     if (bg) ctx.drawImage(bg, tl[0], tl[1], bgW, bgH);
+
+    // ---------- 지면 마커 ----------
+    for (const m of (frame.markers || [])) {
+      const [sx, sy] = w2s(m.x, m.y, m.z || 0);
+      if (m.kind === "objective") {
+        const v = Math.max(0, Math.min(1, m.v));
+        const col = `rgba(${Math.round(255 * (0.62 - 0.10 * v))},${Math.round(255 * (0.24 + 0.44 * v))},${Math.round(255 * (0.18 + 0.16 * v))},0.34)`;
+        this._ellipseRing(ctx, sx, sy, m.r * cam.S, m.r * cam.S * SIN50, col, 2.2);
+        this._ellipseRing(ctx, sx, sy, Math.max(0.22, m.r * v) * cam.S, Math.max(0.22, m.r * v) * cam.S * SIN50, col, 1.8);
+      } else if (m.kind === "move") {
+        ctx.fillStyle = `rgba(133,219,117,${0.35 * Math.min(1, m.ttl / 0.4)})`;
+        ctx.beginPath(); ctx.ellipse(sx, sy, 0.58 * cam.S, 0.58 * cam.S * SIN50, 0, 0, Math.PI * 2); ctx.fill();
+        this._ellipseRing(ctx, sx, sy, 0.58 * cam.S, 0.58 * cam.S * SIN50, "rgba(133,219,117,0.62)", 2);
+      } else if (m.kind === "grenade") {
+        this._ellipseRing(ctx, sx, sy, m.r * cam.S, m.r * cam.S * SIN50, "rgba(255,168,71,0.28)", 1.8);
+        ctx.fillStyle = `rgba(255,168,71,${0.3 + 0.3 * Math.sin(m.t * 34)})`;
+        ctx.beginPath(); ctx.ellipse(sx, sy, 0.36 * cam.S, 0.36 * cam.S * SIN50, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (m.kind === "grenadeDot") {
+        ctx.fillStyle = "rgba(20,22,20,0.85)";
+        ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
+      } else if (m.kind === "mortarWarn") {
+        const k = m.active ? Math.max(0, m.ttl / m.life) : 0;
+        const pulse = 0.5 + 0.5 * Math.sin(m.t * (12 + 18 * (1 - k)));
+        this._ellipseRing(ctx, sx, sy, m.r * (1 - 0.28 * k) * cam.S, m.r * (1 - 0.28 * k) * cam.S * SIN50, `rgba(242,92,51,${(0.26 + 0.42 * pulse).toFixed(2)})`, 2.4);
+        this._ellipseRing(ctx, sx, sy, m.r * 0.42 * cam.S, m.r * 0.42 * cam.S * SIN50, `rgba(242,92,51,${(0.24 + 0.25 * pulse).toFixed(2)})`, 1.6);
+      } else if (m.kind === "heal") {
+        const t = 1 - m.ttl / m.life;
+        this._ellipseRing(ctx, sx, sy, m.r * (0.35 + 0.9 * t) * cam.S, m.r * (0.35 + 0.9 * t) * cam.S * SIN50, `rgba(217,240,209,${(0.42 * (1 - t)).toFixed(2)})`, 2.2);
+      }
+    }
 
     // 스프라이트 (y 정렬)
     const items = [];
@@ -65,8 +104,9 @@ export class Fallback2D {
         const u = it.u;
         const role = this.atlas.roleByKey[u.role];
         if (!role) continue;
-        const h = (this.cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50;
-        const [sx, sy] = w2s(u.x, u.y, 0);
+        const h = (this.cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * (u.scale || 1);
+        let [sx, sy] = w2s(u.x, u.y, 0);
+        if (u.moving && !u.dead) { sx += Math.sin(u.walkPhase * 5.2) * 0.9; sy -= Math.abs(Math.sin(u.walkPhase * 5.2)) * 1.15; }
         const x0 = sx - h * this.anchor.x / this.cell, y0 = sy - h * this.anchor.y / this.cell;
         const d8 = dir8FromAngle(u.facing);
         const frames = m.frames || ["idle", "walkA", "walkB", "fire", "dead"];
@@ -78,9 +118,13 @@ export class Fallback2D {
         const row = (m.mode === "split" ? 0 : role.row) * (m.mode === "split" ? 1 : role.rows) + fi;
         const sheet = this.atlas.images[m.mode === "split" ? "torso" : "soldiers"];
         if (!sheet) continue;
-        ctx.globalAlpha = u.alpha === undefined ? 1 : u.alpha;
+        ctx.globalAlpha = (u.alpha === undefined ? 1 : u.alpha) * (u.dead ? 0.8 : 1);
         ctx.drawImage(sheet, d8 * this.cell, (m.mode === "split" ? d8 : row) * this.cell, this.cell, this.cell, x0, y0, h, h);
         ctx.globalAlpha = 1;
+        if (!u.dead && u.hitT > 0) {
+          ctx.fillStyle = `rgba(255,240,220,${(0.35 * Math.min(1, u.hitT / 0.1)).toFixed(2)})`;
+          ctx.fillRect(x0, y0, h, h);
+        }
       } else {
         const prop = (m.props || {})[it.p.key];
         if (!prop || !prop.image) continue;
@@ -108,7 +152,6 @@ export class Fallback2D {
     if (w.cur === "night" || w.prev === "night") {
       ctx.fillStyle = w.nightAmt > 0.5 ? "rgba(7,10,16,0.62)" : "rgba(7,10,16,0.3)";
       ctx.fillRect(0, 0, cw, ch);
-      // 점광원 간단 글로우
       ctx.globalCompositeOperation = "lighter";
       for (const L of frame.lights) {
         const [sx, sy] = w2s(L.x, L.y, L.z || 0);
@@ -135,6 +178,30 @@ export class Fallback2D {
         ctx.lineTo(d.x - 0.21 * d.len, d.y - 0.978 * d.len);
       }
       ctx.stroke();
+    }
+
+    // ---------- UI 오버레이: 미니 체력바 · 집중 조준 틱 ----------
+    for (const u of frame.units) {
+      if (u.dead) continue;
+      if ((u.barT || 0) > 0) {
+        const [sx, syHead] = w2s(u.x, u.y, 1.84);
+        const bw = 22, bh = 3;
+        const a = Math.min(1, u.barT / 0.25);
+        const x0 = Math.round(sx - bw / 2), y0 = Math.round(syHead - 8);
+        ctx.fillStyle = `rgba(8,9,8,${0.62 * a})`;
+        ctx.fillRect(x0 - 1, y0 - 1, bw + 2, bh + 2);
+        ctx.fillStyle = u.team === 0 ? `rgba(173,194,117,${0.92 * a})` : `rgba(199,92,71,${0.92 * a})`;
+        ctx.fillRect(x0, y0, Math.max(0.5, (bw - 2) * Math.max(0, Math.min(1, u.hpFrac === undefined ? 1 : u.hpFrac))), bh);
+      }
+      if (u.selected) {
+        const [sx, sy] = w2s(u.x, u.y, 0.92);
+        const R = 15, len = 6, th = 2;
+        ctx.fillStyle = "rgba(224,84,69,0.92)";
+        ctx.fillRect(sx - th / 2, sy - R - len, th, len);
+        ctx.fillRect(sx - th / 2, sy + R, th, len);
+        ctx.fillRect(sx - R - len, sy - th / 2, len, th);
+        ctx.fillRect(sx + R, sy - th / 2, len, th);
+      }
     }
   }
 

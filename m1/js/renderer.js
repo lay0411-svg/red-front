@@ -113,6 +113,27 @@ void main(){
   o = vec4(vColor.rgb * vColor.a * a, 1.0);
 }`;
 
+const FS_SOLID = `#version 300 es
+precision highp float;
+in vec4 vColor; out vec4 o;
+void main(){ o = vColor; }`;
+
+// 지면 마커 링 (원근 타원) — 거점 게이지 · 이동 마커 · 수류탄/박격포 예고 · 치료 링
+const FS_RING = `#version 300 es
+precision highp float;
+uniform float uRx;      // 링 중심선의 가로 반지름 (CSS px)
+uniform float uThick;   // 링 두께 (CSS px)
+uniform float uFill;    // 안쪽 채움 알파(0..1)
+in vec2 vUV; in vec4 vColor; out vec4 o;
+void main(){
+  float e = length((vUV - 0.5) * 2.0);
+  float rad = e * (uRx + 2.0 * uThick);
+  float d = abs(rad - uRx) / max(0.001, uThick);
+  float band = 1.0 - smoothstep(0.25, 1.0, d);
+  float fill = uFill * (1.0 - smoothstep(uRx * 0.80, uRx, rad));
+  o = vec4(vColor.rgb, clamp(max(band, fill) * vColor.a, 0.0, 1.0));
+}`;
+
 const FS_TRACER = `#version 300 es
 precision highp float;
 in vec2 vUV; in vec4 vColor; out vec4 o;   // vUV.x = side(-1..1), vUV.y = 꼬리0→머리1
@@ -277,6 +298,8 @@ export class Renderer {
       tracer: mk(VS_QUAD, FS_TRACER, "tracer"),
       post: mk(VS_FULL, FS_POST, "post"),
       rain: mk(VS_RAIN, FS_RAIN, "rain"),
+      solid: mk(VS_QUAD, FS_SOLID, "solid"),
+      ring: mk(VS_QUAD, FS_RING, "ring"),
     };
   }
 
@@ -551,6 +574,9 @@ export class Renderer {
       this._uploadDraw8(this.p.soft, undefined, this.n8);
     }
 
+    // 1b-2) 지면 마커 — 거점 게이지 · 이동 마커(녹색 α0.35) · 수류탄/박격포 예고 · 치료 링
+    if (frame.markers && frame.markers.length) this._drawGroundMarkers(frame.markers, cam, w2s);
+
     // 1c) 스프라이트 (병사 + 지프) — y(depth) 오름차순
     const items = [];
     for (const u of frame.units) items.push({ kind: "unit", y: u.y, u });
@@ -701,7 +727,142 @@ export class Renderer {
     // (비 입자 위치 갱신은 main.update 에서 renderer._updateRain(dt, rainAmt) 로 수행)
     if (w.rainAmt > 0.02) this._drawRain(w, cam);
 
+    // ================= 5) UI OVERLAY (LUT·안개 영향 없는 미니 체력바 · 집중 조준 틱) =================
+    this._drawOverlayHud(frame, cam, w2s);
+
     gl.bindVertexArray(null);
+  }
+
+  // ---------- 지면 마커 (scene FBO 안 — LUT·조명을 함께 받는다) ----------
+  _drawGroundMarkers(markers, cam, w2s) {
+    const gl = this.gl;
+    const cssW = this.cssW, cssH = this.cssH;
+    const rings = [];
+    this.n8 = 0;
+    const soft = (x, y, r, z, color, a) => {
+      if (a <= 0.004) return;
+      const [sx, sy] = w2s(x, y, z || 0);
+      const rx = Math.max(1, r * cam.S), ry = Math.max(1, r * cam.S * SIN50);
+      this._quad8(sx - rx, sy - ry, sx + rx, sy + ry, 0, 0, 1, 1, color[0], color[1], color[2], a);
+    };
+    const ring = (x, y, r, thick, color, a, fill = 0) => {
+      if (a <= 0.004) return;
+      rings.push({ x, y, r, thick, color, a, fill });
+    };
+    for (const m of markers) {
+      if (m.kind === "objective") {
+        const v = Math.max(0, Math.min(1, m.v));
+        // 적 위협(붉은 흙빛) → 아군 우세(올리브빛)
+        const col = [0.62 + (0.52 - 0.62) * v, 0.24 + (0.68 - 0.24) * v, 0.18 + (0.34 - 0.18) * v];
+        soft(m.x, m.y, m.r, 0, col, 0.08 + 0.05 * v);
+        ring(m.x, m.y, m.r, 3.0, col, 0.52, 0);
+        ring(m.x, m.y, Math.max(0.22, m.r * v), 2.4, col, 0.42 + 0.14 * (m.pulse || 0), 0);
+      } else if (m.kind === "move") {
+        const k = Math.min(1, m.ttl / 0.4);
+        const col = [0.52, 0.86, 0.46];
+        soft(m.x, m.y, 0.58, 0, col, 0.35 * k);
+        ring(m.x, m.y, 0.58 + 0.05 * Math.sin(m.ttl * 9), 2.4, col, 0.72 * k, 0);
+      } else if (m.kind === "grenade") {
+        const col = [1.0, 0.66, 0.28];
+        ring(m.x, m.y, m.r, 1.8, col, 0.22, 0);
+        const blink = 0.55 + 0.45 * Math.sin(m.t * 34);
+        soft(m.x, m.y, 0.36, 0, col, 0.55 * blink);
+        ring(m.x, m.y, 0.36, 1.6, col, 0.7 * blink, 0);
+      } else if (m.kind === "grenadeDot") {
+        soft(m.x, m.y, 0.13, m.z || 0, [0.10, 0.11, 0.10], 0.85);
+      } else if (m.kind === "mortarWarn") {
+        const col = [0.95, 0.36, 0.20];
+        const k = m.active ? Math.max(0, m.ttl / m.life) : 0;
+        const pulse = 0.5 + 0.5 * Math.sin(m.t * (12 + 18 * (1 - k)));
+        soft(m.x, m.y, m.r, 0, col, 0.06 + 0.06 * (1 - k));
+        ring(m.x, m.y, m.r * (1 - 0.28 * k), 2.6, col, (0.26 + 0.42 * pulse) * (m.active ? 1 : 0.75), 0);
+        ring(m.x, m.y, m.r * 0.42, 1.6, col, 0.24 + 0.25 * pulse, 0);
+      } else if (m.kind === "heal") {
+        const t = 1 - m.ttl / m.life;
+        const col = [0.85, 0.94, 0.82];
+        ring(m.x, m.y, m.r * (0.35 + 0.9 * t), 2.2, col, 0.42 * (1 - t), 0);
+      }
+    }
+    // 부드러운 채움 배치
+    gl.useProgram(this.p.soft);
+    gl.uniform2f(gl.getUniformLocation(this.p.soft, "uRes"), cssW, cssH);
+    this._uploadDraw8(this.p.soft, undefined, this.n8);
+    // 링은 개별 유니폼으로 하나씩
+    if (rings.length) {
+      const pr = this.p.ring;
+      const uRx = gl.getUniformLocation(pr, "uRx");
+      const uTh = gl.getUniformLocation(pr, "uThick");
+      const uFill = gl.getUniformLocation(pr, "uFill");
+      gl.useProgram(pr);
+      gl.uniform2f(gl.getUniformLocation(pr, "uRes"), cssW, cssH);
+      for (const q of rings) {
+        const [sx, sy] = w2s(q.x, q.y, 0);
+        const rx = Math.max(4, q.r * cam.S), ry = Math.max(3, q.r * cam.S * SIN50);
+        const pad = q.thick * 2;
+        this.n8 = 0;
+        this._quad8(sx - rx - pad, sy - ry - pad, sx + rx + pad, sy + ry + pad, 0, 0, 1, 1, q.color[0], q.color[1], q.color[2], q.a);
+        gl.useProgram(pr);
+        gl.uniform1f(uRx, rx);
+        gl.uniform1f(uTh, q.thick);
+        gl.uniform1f(uFill, q.fill || 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.arr8.subarray(0, this.n8 * 8));
+        gl.bindVertexArray(this.vao8);
+        gl.drawArrays(gl.TRIANGLES, 0, this.n8);
+        this.n8 = 0;
+      }
+    }
+  }
+
+  // ---------- UI 오버레이: 피격/선택 시에만 작은 미니 체력바 + 집중 사격 조준 틱(2px) ----------
+  _drawOverlayHud(frame, cam, w2s) {
+    const items = [];
+    for (const u of frame.units) {
+      if (u.dead) continue;
+      if ((u.barT || 0) > 0) {
+        const [sx, syHead] = w2s(u.x, u.y, 1.84);
+        const w = 22, h = 3;
+        items.push({
+          type: "bar", x0: Math.round(sx - w / 2), y0: Math.round(syHead - 8), w, h,
+          frac: Math.max(0, Math.min(1, u.hpFrac === undefined ? 1 : u.hpFrac)),
+          team: u.team, a: Math.min(1, u.barT / 0.25),
+        });
+      }
+    }
+    // 집중 사격 대상: 원색 큰 링 금지 — 얇은 붉은 조준 틱 4개 (2px)
+    for (const u of frame.units) {
+      if (u.dead || !u.selected) continue;
+      const [sx, sy] = w2s(u.x, u.y, 0.92);
+      const R = 15, len = 6, th = 2;
+      const col = [0.88, 0.33, 0.27];
+      items.push({ type: "rect", x0: sx - th / 2, y0: sy - R - len, x1: sx + th / 2, y1: sy - R, col, a: 0.92 });
+      items.push({ type: "rect", x0: sx - th / 2, y0: sy + R, x1: sx + th / 2, y1: sy + R + len, col, a: 0.92 });
+      items.push({ type: "rect", x0: sx - R - len, y0: sy - th / 2, x1: sx - R, y1: sy + th / 2, col, a: 0.92 });
+      items.push({ type: "rect", x0: sx + R, y0: sy - th / 2, x1: sx + R + len, y1: sy + th / 2, col, a: 0.92 });
+    }
+    if (!items.length) return;
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.p.solid);
+    gl.uniform2f(gl.getUniformLocation(this.p.solid, "uRes"), this.cssW, this.cssH);
+    this.n8 = 0;
+    for (const it of items) {
+      if (it.type === "bar") {
+        this._quad8(it.x0 - 1, it.y0 - 1, it.x0 + it.w + 1, it.y0 + it.h + 1, 0, 0, 1, 1, 0.03, 0.035, 0.03, 0.62 * it.a);
+        const fc = it.team === 0 ? [0.68, 0.76, 0.46] : [0.78, 0.36, 0.28];
+        const fw = Math.max(0.5, (it.w - 2) * it.frac);
+        this._quad8(it.x0, it.y0, it.x0 + fw, it.y0 + it.h, 0, 0, 1, 1, fc[0], fc[1], fc[2], 0.92 * it.a);
+      } else {
+        this._quad8(it.x0, it.y0, it.x1, it.y1, 0, 0, 1, 1, it.col[0], it.col[1], it.col[2], it.a);
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.arr8.subarray(0, this.n8 * 8));
+    gl.bindVertexArray(this.vao8);
+    gl.drawArrays(gl.TRIANGLES, 0, this.n8);
+    this.n8 = 0;
+    gl.disable(gl.BLEND);
   }
 
   // ---------- 병사 스프라이트 ----------
@@ -712,15 +873,25 @@ export class Renderer {
     const role = this.atlas.roleByKey[u.role] || (m.mode === "split" ? (m.roles || [])[0] : null);
     if (!role) return;
     const cell = this.cell;
-    const heightPx = (cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * (u.scale || 1);
-    const [sx, sy] = w2s(u.x, u.y, 0);
+    let [sx, sy] = w2s(u.x, u.y, 0);
+    // 이동 흔들림(걷기 바운스·좌우 기울기) + 피격 순간 살짝 튀는 스케일
+    let sc = u.scale || 1;
+    if (u.moving && !u.dead) {
+      const ph = u.walkPhase * 5.2;
+      sx += Math.sin(ph) * 0.9;
+      sy -= Math.abs(Math.sin(ph)) * 1.15;
+    }
+    if (u.hitT > 0 && !u.dead) sc *= 1 + 0.035 * Math.min(1, u.hitT / 0.1);
+    const heightPx = (cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * sc;
     const x0 = sx - heightPx * this.anchor.x / cell;
     const y0 = sy - heightPx * this.anchor.y / cell;
     const x1 = x0 + heightPx, y1 = y0 + heightPx;
 
     const tint = u.tint || [1, 1, 1];
-    const flash = u.hitT > 0 ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
-    const r = Math.min(1.2, tint[0] + flash), g = Math.min(1.2, tint[1] + flash * 0.9), b = Math.min(1.2, tint[2] + flash * 0.75);
+    // 피격 플래시(0.1s) · 사망 후에는 어두운 잔류 실루엣
+    const flash = u.hitT > 0 && !u.dead ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
+    const dk = u.dead ? 0.72 : 1.0;
+    const r = Math.min(1.2, tint[0] * dk + flash), g = Math.min(1.2, tint[1] * dk + flash * 0.9), b = Math.min(1.2, tint[2] * dk + flash * 0.75);
     const alpha = u.alpha === undefined ? 1 : u.alpha;
     if (alpha <= 0.01) return;
 

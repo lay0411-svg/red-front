@@ -62,8 +62,18 @@
       "footY": 116
     },
     {
-      "key": "enemy_rifle",
+      "key": "allied_radio",
       "row": 3,
+      "rows": 5,
+      "team": 0,
+      "kind": "radio",
+      "label": "아군 무전병(임시·무전기 배낭)",
+      "heightM": 1.75,
+      "footY": 116
+    },
+    {
+      "key": "enemy_rifle",
+      "row": 4,
       "rows": 5,
       "team": 1,
       "kind": "enemy_rifle",
