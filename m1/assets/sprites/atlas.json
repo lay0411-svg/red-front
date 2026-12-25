@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "source": "placeholder",
+  "note": "임시 플레이스홀더(코드 생성 실루엣). Blender 렌더 아틀라스로 교체하면 source가 blender로 바뀝니다.",
+  "cell": 128,
+  "mode": "combined",
+  "sheets": {
+    "soldiers": "soldier_placeholder_atlas.png"
+  },
+  "directionCount": 8,
+  "directionOrder": [
+    "N",
+    "NE",
+    "E",
+    "SE",
+    "S",
+    "SW",
+    "W",
+    "NW"
+  ],
+  "frames": [
+    "idle",
+    "walkA",
+    "walkB",
+    "fire",
+    "dead"
+  ],
+  "layout": {
+    "columns": 8,
+    "columnIsDirection": true,
+    "rowPerFrame": true
+  },
+  "roles": [
+    {
+      "key": "allied_rifle",
+      "row": 0,
+      "rows": 5,
+      "team": 0,
+      "kind": "rifle",
+      "label": "아군 소총수(임시)",
+      "heightM": 1.75,
+      "footY": 116
+    },
+    {
+      "key": "allied_medic",
+      "row": 1,
+      "rows": 5,
+      "team": 0,
+      "kind": "medic",
+      "label": "아군 의무병(임시·흰 완장)",
+      "heightM": 1.75,
+      "footY": 116
+    },
+    {
+      "key": "allied_mg",
+      "row": 2,
+      "rows": 5,
+      "team": 0,
+      "kind": "mg",
+      "label": "아군 기관총수(임시)",
+      "heightM": 1.75,
+      "footY": 116
+    },
+    {
+      "key": "enemy_rifle",
+      "row": 3,
+      "rows": 5,
+      "team": 1,
+      "kind": "enemy_rifle",
+      "label": "적군 소총수(임시)",
+      "heightM": 1.75,
+      "footY": 116
+    }
+  ],
+  "anchor": {
+    "x": 64,
+    "y": 116
+  },
+  "props": {
+    "jeep": {
+      "sheet": "jeep_willys_placeholder.png",
+      "worldW": 1.9,
+      "worldL": 3.5,
+      "flipY": true,
+      "label": "윌리스 지프(임시·험비 아님)"
+    }
+  }
+}

@@ -1,0 +1,872 @@
+// 붉은 전선 M1 — 자체 경량 WebGL2 렌더러 (외부 라이브러리 0)
+//
+// 파이프라인 (매 프레임)
+//   1) scene FBO : 배경(오프스크린 베이스 + 구름 그림자) → 지면 데칼 → 스프라이트(y정렬) → 파티클(연기·흙)
+//   2) light FBO : 가산 합성 — 동적 점광원(총구화염·폭발·전조등·텐트 등불·불티), 젖은 반사 글로우, 예광탄 스트릭
+//   3) post      : 16³ LUT 색보정(낮/비/밤, A→B 보간) + 점광원 프리/포스트 조명 + 블룸 + 안개 + 비네트 + 24Hz 필름 그레인
+//   4) rain pass : 화면 위 비 2레이어(원경 140 + 근경 80) + 빗방울 파문(링)
+//
+// 좌표계: 1m = S CSS px (가로), 세로(지면 깊이) = S·sin50°, 높이(z) = S·cos50°.
+//   A안 S=36 (병사 ≈40 CSS px), B안 S=22 (병사 ≈26 CSS px) → zoom 0.611~1.0
+
+import { dir8FromAngle, dir16FromAngle } from "./atlas.js";
+
+export const SIN50 = Math.sin(50 * Math.PI / 180);   // 0.76604
+export const COS50 = Math.cos(50 * Math.PI / 180);   // 0.64279
+export const WORLD_W = 780 / 44;                     // 17.727 m  (배경 780px ÷ 44 device px/m)
+export const WORLD_H = 1688 / (44 * SIN50);          // 50.082 m
+
+// 날씨 프리셋 수치는 Hark/Claude 설계안 + generate_luts.py 주석 기준
+export const WEATHER = {
+  day:   { rain: 0.0, cloud: 1.00, vig: 0.28, grain: 0.045, fog: 0.18, fogColor: [0.725, 0.737, 0.706], lightPre: 0.42, lightPost: 0.90, bloom: 0.32, night: 0.0 },
+  rain:  { rain: 1.0, cloud: 0.85, vig: 0.38, grain: 0.060, fog: 0.35, fogColor: [0.494, 0.522, 0.502], lightPre: 0.40, lightPost: 1.00, bloom: 0.34, night: 0.0 },
+  night: { rain: 1.0, cloud: 0.35, vig: 0.48, grain: 0.070, fog: 0.30, fogColor: [0.102, 0.129, 0.149], lightPre: 0.68, lightPost: 0.95, bloom: 0.30, night: 1.0 },
+};
+
+// ------------------------------------------------------------------ GLSL
+const VS_QUAD = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aPos;    // CSS px (x 오른쪽, y 아래)
+layout(location=1) in vec2 aUV;
+layout(location=2) in vec4 aColor;
+uniform vec2 uRes;                  // CSS 크기
+out vec2 vUV; out vec4 vColor;
+void main(){
+  vec2 p = aPos / uRes;
+  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+  vUV = aUV; vColor = aColor;
+}`;
+
+const FS_SPRITE = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+in vec2 vUV; in vec4 vColor; out vec4 o;
+void main(){
+  vec4 t = texture(uTex, vUV);
+  o = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
+}`;
+
+const FS_SOFT = `#version 300 es
+precision highp float;
+in vec2 vUV; in vec4 vColor; out vec4 o;
+void main(){
+  float r = length(vUV - 0.5) * 2.0;
+  float a = pow(max(0.0, 1.0 - r), 1.55);
+  o = vec4(vColor.rgb, vColor.a * a);
+}`;
+
+const VS_FULL = `#version 300 es
+precision highp float;
+out vec2 vUV;      // v=0 아래(표준 GL uv)
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  vUV = p;
+}`;
+
+const FS_BG = `#version 300 es
+precision highp float;
+uniform vec2 uRes; uniform float uDpr;
+uniform vec2 uCam; uniform float uPxPerM;
+uniform vec2 uShake; uniform float uShakeRot;
+uniform vec2 uWorld;
+uniform float uTime; uniform float uCloud;
+uniform sampler2D uBG;
+in vec2 vUV; out vec4 o;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p){ return 0.62 * vnoise(p) + 0.38 * vnoise(p * 2.07 + 11.3); }
+void main(){
+  vec2 css = vec2(gl_FragCoord.x / uDpr, uRes.y - gl_FragCoord.y / uDpr);
+  vec2 p = css - (uRes * 0.5 + uShake);
+  float c = cos(-uShakeRot), s = sin(-uShakeRot);
+  p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+  vec2 world = uCam + vec2(p.x / uPxPerM, p.y / (uPxPerM * 0.766044));
+  vec2 uv = world / uWorld + 0.5;
+  vec3 col = texture(uBG, clamp(uv, 0.0, 1.0)).rgb;
+  // 구름 그림자: 화면 위를 약 8 CSS px/s 로 흐른다 (α 0.18 → ×0.80)
+  float n = fbm(world * 0.085 + vec2(uTime * 0.14, uTime * 0.035));
+  float cl = smoothstep(0.50, 0.70, n);
+  col *= mix(1.0, 0.80, cl * uCloud);
+  o = vec4(col, 1.0);
+}`;
+
+const FS_LIGHT = `#version 300 es
+precision highp float;
+uniform float uMode;   // 0 = 점광원 글로우, 1 = 젖은 반사 글로우
+uniform float uTime;
+in vec2 vUV; in vec4 vColor; out vec4 o;
+void main(){
+  float a;
+  if (uMode < 0.5) {
+    float r = length(vUV);
+    a = pow(max(0.0, 1.0 - r), 2.6);
+  } else {
+    float r = length(vec2(vUV.x * 1.9, vUV.y));
+    float bands = 0.62 + 0.38 * sin(vUV.y * 17.0 + uTime * 9.0 + vColor.r * 7.0);
+    a = pow(max(0.0, 1.0 - r), 2.4) * bands;
+  }
+  o = vec4(vColor.rgb * vColor.a * a, 1.0);
+}`;
+
+const FS_TRACER = `#version 300 es
+precision highp float;
+in vec2 vUV; in vec4 vColor; out vec4 o;   // vUV.x = side(-1..1), vUV.y = 꼬리0→머리1
+void main(){
+  float core = 1.0 - abs(vUV.x);
+  float a = smoothstep(0.0, 0.65, core);
+  float tail = mix(0.04, 1.0, vUV.y);
+  vec3 col = mix(vec3(1.0, 0.54, 0.17), vec3(1.0, 0.906, 0.69), smoothstep(0.35, 0.95, core));
+  o = vec4(col * a * tail * vColor.a, 1.0);
+}`;
+
+const FS_POST = `#version 300 es
+precision highp float;
+uniform sampler2D uScene, uLight, uLutA, uLutB;
+uniform float uLutMix, uLightPre, uLightPost, uBloom, uVig, uGrain, uFog, uTime, uAspect;
+uniform vec3 uFogColor;
+in vec2 vUV; out vec4 o;
+
+vec3 applyLut(sampler2D t, vec3 c){
+  // 256×16 배열: pixel(x = r + 16*g, y = b), 각 슬라이스가 16×16
+  // 2D 텍스처 선형 필터는 r 방향(슬라이스 안)만 보간하고,
+  // g·b 는 슬라이스 경계를 넘지 않도록 직접 4번 샘플링해 삼선형 보간한다.
+  c = clamp(c, 0.0, 1.0);
+  float r = c.r * 15.0;
+  float g = c.g * 15.0;
+  float b = c.b * 15.0;
+  float g0 = floor(g); float fg = g - g0; float g1 = min(g0 + 1.0, 15.0);
+  float b0 = floor(b); float fb = b - b0; float b1 = min(b0 + 1.0, 15.0);
+  float u0 = (g0 * 16.0 + r + 0.5) / 256.0;
+  float u1 = (g1 * 16.0 + r + 0.5) / 256.0;
+  float v0 = (b0 + 0.5) / 16.0;
+  float v1 = (b1 + 0.5) / 16.0;
+  vec3 c00 = texture(t, vec2(u0, v0)).rgb;
+  vec3 c10 = texture(t, vec2(u1, v0)).rgb;
+  vec3 c01 = texture(t, vec2(u0, v1)).rgb;
+  vec3 c11 = texture(t, vec2(u1, v1)).rgb;
+  return mix(mix(c00, c10, fg), mix(c01, c11, fg), fb);
+}
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+void main(){
+  vec2 uv = vUV;
+  vec3 sc = texture(uScene, uv).rgb;
+  vec3 L  = texture(uLight, uv).rgb;
+  vec3 pre = clamp(sc + L * uLightPre, 0.0, 1.5);
+  vec3 graded;
+  if (uLutMix > 0.999) {
+    graded = applyLut(uLutB, pre);
+  } else if (uLutMix < 0.001) {
+    graded = applyLut(uLutA, pre);
+  } else {
+    graded = mix(applyLut(uLutA, pre), applyLut(uLutB, pre), uLutMix);
+  }
+
+  // 가산 광원 블룸 (light FBO 4방향 탭)
+  vec3 glow = vec3(0.0);
+  vec2 ts = vec2(textureSize(uLight, 0));
+  for (int i = 0; i < 4; i++) {
+    float a = float(i) * 1.5707963 + 0.7853982;
+    vec2 d = vec2(cos(a), sin(a)) * 3.2 / ts;
+    glow += texture(uLight, uv + d).rgb;
+  }
+  glow *= 0.25;
+
+  vec3 col = graded + L * uLightPost + glow * uBloom;
+
+  // 화면 상단 안개 (상단 40% 구간에서 0→최대)
+  float topness = 1.0 - uv.y;
+  col = mix(col, uFogColor, uFog * smoothstep(0.60, 1.0, topness));
+
+  // 비네트
+  vec2 q = (uv - 0.5) * vec2(uAspect, 1.0);
+  float vr = length(q) / 0.62;
+  col *= 1.0 - uVig * pow(clamp(vr, 0.0, 1.0), 2.2);
+
+  // 필름 그레인 24Hz, 1 device px
+  float g = hash(gl_FragCoord.xy + floor(uTime * 24.0) * vec2(13.7, 7.3)) - 0.5;
+  col += g * uGrain * (0.55 + 0.45 * (1.0 - clamp(dot(col, vec3(0.3333)), 0.0, 1.0)));
+
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+const VS_RAIN = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec2 aUV;
+layout(location=2) in vec4 aColor;
+layout(location=3) in float aMode;   // 0 빗줄기, 1 파문 링
+layout(location=4) in float aAux;    // 링 진행도
+uniform vec2 uRes;
+out vec2 vUV; out vec4 vColor; out float vMode; out float vAux;
+void main(){
+  vec2 p = aPos / uRes;
+  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+  vUV = aUV; vColor = aColor; vMode = aMode; vAux = aAux;
+}`;
+
+const FS_RAIN = `#version 300 es
+precision highp float;
+uniform float uAmt;
+in vec2 vUV; in vec4 vColor; in float vMode; in float vAux; out vec4 o;
+void main(){
+  float a;
+  if (vMode < 0.5) {
+    a = pow(max(0.0, 1.0 - abs(vUV.x)), 1.4) * mix(0.15, 1.0, vUV.y);
+  } else {
+    float r = length(vUV);
+    float rr = 0.25 + 0.65 * vAux;
+    a = smoothstep(0.16, 0.0, abs(r - rr)) * (1.0 - vAux);
+  }
+  a *= vColor.a * uAmt;
+  o = vec4(vColor.rgb, clamp(a, 0.0, 1.0));
+}`;
+
+// ------------------------------------------------------------------ 렌더러
+export class Renderer {
+  constructor(canvas, atlas, images) {
+    this.canvas = canvas;
+    this.atlas = atlas;
+    this.manifest = atlas.manifest;
+    this.images = images;            // {bg: HTMLImageElement}
+    const gl = canvas.getContext("webgl2", {
+      alpha: false, antialias: false, depth: false, stencil: false,
+      premultipliedAlpha: false, preserveDrawingBuffer: false,
+      powerPreference: "high-performance",
+    });
+    if (!gl) throw new Error("WebGL2 미지원");
+    this.gl = gl;
+    this.dprCap = 2;
+    this.cssW = 390; this.cssH = 844; this.dpr = 2;
+    this.time = 0;
+
+    // 캔버스 외형
+    this.canvas.style.width = "100%"; this.canvas.style.height = "100%";
+
+    this._initPrograms();
+    this._initBuffers();
+    this._initTextures();
+    this._initAtlasHandle();
+    this._initRain();
+    this.resize(true);
+  }
+
+  // ---------- 초기화 ----------
+  _initPrograms() {
+    const gl = this.gl;
+    const mk = (vs, fs, name) => {
+      const p = gl.createProgram();
+      const s1 = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(s1, vs); gl.compileShader(s1);
+      if (!gl.getShaderParameter(s1, gl.COMPILE_STATUS)) throw new Error(name + " VS: " + gl.getShaderInfoLog(s1));
+      const s2 = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(s2, fs); gl.compileShader(s2);
+      if (!gl.getShaderParameter(s2, gl.COMPILE_STATUS)) throw new Error(name + " FS: " + gl.getShaderInfoLog(s2));
+      gl.attachShader(p, s1); gl.attachShader(p, s2); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + " LINK: " + gl.getProgramInfoLog(p));
+      return p;
+    };
+    this.p = {
+      bg: mk(VS_FULL, FS_BG, "bg"),
+      sprite: mk(VS_QUAD, FS_SPRITE, "sprite"),
+      soft: mk(VS_QUAD, FS_SOFT, "soft"),
+      light: mk(VS_QUAD, FS_LIGHT, "light"),
+      tracer: mk(VS_QUAD, FS_TRACER, "tracer"),
+      post: mk(VS_FULL, FS_POST, "post"),
+      rain: mk(VS_RAIN, FS_RAIN, "rain"),
+    };
+  }
+
+  _initBuffers() {
+    const gl = this.gl;
+    // 8-float 레이아웃 (pos2, uv2, color4) VAO — sprite / soft / light / tracer 공용
+    this.MAXV8 = 6000;
+    this.arr8 = new Float32Array(this.MAXV8 * 8);
+    this.n8 = 0;
+    this.dynBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.arr8.byteLength, gl.DYNAMIC_DRAW);
+    this.vao8 = gl.createVertexArray();
+    gl.bindVertexArray(this.vao8);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+    gl.bindVertexArray(null);
+
+    // 10-float 레이아웃 (pos2, uv2, color4, mode1, aux1) — 비 오버레이
+    this.MAXV10 = 2400;
+    this.arr10 = new Float32Array(this.MAXV10 * 10);
+    this.n10 = 0;
+    this.rainBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rainBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.arr10.byteLength, gl.DYNAMIC_DRAW);
+    this.vao10 = gl.createVertexArray();
+    gl.bindVertexArray(this.vao10);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rainBuf);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 40, 8);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 16);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 40, 32);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 40, 36);
+    gl.bindVertexArray(null);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+  }
+
+  _texFromImage(img, linear = true) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    const f = linear ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  _initTextures() {
+    this.tex = {};
+    this.tex.bg = this._texFromImage(this.images.bg, true);
+    this.tex.bgW = this.images.bg.naturalWidth || 780;
+    this.tex.bgH = this.images.bg.naturalHeight || 1688;
+    this.luts = {};
+    for (const k of ["day", "rain", "night"]) this.luts[k] = this._texFromImage(this.images.lut[k], true);
+    // 아틀라스 시트
+    this.atlasTex = {};
+    for (const [key, img] of Object.entries(this.atlas.images)) this.atlasTex[key] = this._texFromImage(img, true);
+    this.atlasSize = {};
+    for (const [key, img] of Object.entries(this.atlas.images)) this.atlasSize[key] = [img.naturalWidth || img.width, img.naturalHeight || img.height];
+    if (this.manifest.mode === "split") {
+      // Blender split 모드도 sheets 키(legs, torso) 그대로 사용
+    }
+  }
+
+  _initAtlasHandle() {
+    const m = this.manifest;
+    this.cell = m.cell || 128;
+    this.anchor = m.anchor || { x: 64, y: 116 };
+    this.cellBodyPx = m.cellBodyPx || 96;
+    if (m.mode === "combined") {
+      this.sheetSize = this.atlasSize.soldiers || [1024, 2560];
+    }
+  }
+
+  // ---------- 크기/FBO ----------
+  resize(force = false) {
+    const cl = this.canvas;
+    const cw = Math.max(1, cl.clientWidth || window.innerWidth || 390);
+    const ch = Math.max(1, cl.clientHeight || window.innerHeight || 844);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    const w = Math.max(2, Math.round(cw * dpr));
+    const h = Math.max(2, Math.round(ch * dpr));
+    if (!force && cw === this.cssW && ch === this.cssH && dpr === this.dpr && cl.width === w && cl.height === h) return false;
+    this.cssW = cw; this.cssH = ch; this.dpr = dpr;
+    cl.width = w; cl.height = h;
+    this._makeTargets();
+    this._initRain();
+    return true;
+  }
+
+  _makeTarget(w, h) {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error("FBO incomplete: 0x" + st.toString(16));
+    return { fb, tex, w, h };
+  }
+
+  _makeTargets() {
+    const w = this.canvas.width, h = this.canvas.height;
+    // 이전 타깃 정리
+    for (const t of [this.scene, this.light]) {
+      if (t) { this.gl.deleteFramebuffer(t.fb); this.gl.deleteTexture(t.tex); }
+    }
+    this.scene = this._makeTarget(w, h);
+    const lw = Math.max(2, w >> 1), lh = Math.max(2, h >> 1);
+    this.light = this._makeTarget(lw, lh);
+    this.lightScale = lw / this.cssW;   // css px → light FBO px
+  }
+
+  // ---------- 비 파티클 상태 ----------
+  _initRain() {
+    const w = this.cssW, h = this.cssH;
+    const mkDrops = (n, spMin, spMax, lenMin, lenMax, aMin, aMax, wd) => {
+      const a = [];
+      for (let i = 0; i < n; i++) {
+        a.push({
+          x: Math.random() * (w + 120) - 60, y: Math.random() * (h + 80) - 80,
+          sp: spMin + Math.random() * (spMax - spMin),
+          len: lenMin + Math.random() * (lenMax - lenMin),
+          a: aMin + Math.random() * (aMax - aMin), w: wd,
+        });
+      }
+      return a;
+    };
+    // 원경 140 + 근경 80 = 2레이어 220방울 (Hark 빗줄기 250개 기준)
+    this.rain = {
+      far: mkDrops(140, 520, 660, 9, 16, 0.16, 0.26, 1.4),
+      near: mkDrops(80, 820, 1060, 20, 32, 0.34, 0.52, 2.4),
+      ripples: [],
+    };
+  }
+
+  _updateRain(dt, rainAmt) {
+    if (rainAmt <= 0.01) {
+      this.rain.ripples.length = 0;
+      return;
+    }
+    const w = this.cssW, h = this.cssH;
+    // 빗줄기 기울기 12°
+    const dx = Math.sin(12 * Math.PI / 180), dy = Math.cos(12 * Math.PI / 180);
+    const step = (arr) => {
+      for (const d of arr) {
+        d.y += dy * d.sp * dt;
+        d.x += dx * d.sp * dt;
+        if (d.y > h + 40 || d.x > w + 60) {
+          d.y = -60 - Math.random() * 80;
+          d.x = Math.random() * (w + 160) - 90;
+        }
+      }
+    };
+    step(this.rain.far); step(this.rain.near);
+    // 빗방울 파문 (초당 ~26개)
+    if (Math.random() < dt * 26 * rainAmt) {
+      this.rain.ripples.push({
+        x: 30 + Math.random() * (w - 60), y: h * 0.32 + Math.random() * (h * 0.62),
+        life: 0, ttl: 0.5 + Math.random() * 0.25, size: 9 + Math.random() * 14,
+      });
+    }
+    for (let i = this.rain.ripples.length - 1; i >= 0; i--) {
+      const r = this.rain.ripples[i];
+      r.life += dt;
+      if (r.life >= r.ttl) this.rain.ripples.splice(i, 1);
+    }
+  }
+
+  // ---------- 버퍼 쓰기 도우미 ----------
+  _v8(x, y, u, v, r, g, b, a) {
+    const i = this.n8 * 8;
+    const A = this.arr8;
+    A[i] = x; A[i + 1] = y; A[i + 2] = u; A[i + 3] = v; A[i + 4] = r; A[i + 5] = g; A[i + 6] = b; A[i + 7] = a;
+    this.n8++;
+  }
+  _quad8(x0, y0, x1, y1, u0, v0, u1, v1, r, g, b, a) {
+    this._v8(x0, y0, u0, v0, r, g, b, a);
+    this._v8(x1, y0, u1, v0, r, g, b, a);
+    this._v8(x1, y1, u1, v1, r, g, b, a);
+    this._v8(x0, y0, u0, v0, r, g, b, a);
+    this._v8(x1, y1, u1, v1, r, g, b, a);
+    this._v8(x0, y1, u0, v1, r, g, b, a);
+  }
+  _uploadDraw8(prog, tex, count) {
+    const gl = this.gl;
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.arr8.subarray(0, count * 8));
+    gl.bindVertexArray(this.vao8);
+    if (tex !== undefined) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(gl.getUniformLocation(prog, "uTex"), 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+    this.n8 = 0;
+  }
+  _v10(x, y, u, v, r, g, b, a, mode, aux) {
+    const i = this.n10 * 10;
+    const A = this.arr10;
+    A[i] = x; A[i + 1] = y; A[i + 2] = u; A[i + 3] = v; A[i + 4] = r; A[i + 5] = g; A[i + 6] = b; A[i + 7] = a; A[i + 8] = mode; A[i + 9] = aux;
+    this.n10++;
+  }
+
+  // ---------- 메인 렌더 ----------
+  render(frame) {
+    const gl = this.gl;
+    this.resize(false);
+    const cam = frame.cam;
+    const cssW = this.cssW, cssH = this.cssH;
+    const w = frame.weather;
+    this.time = frame.time;
+
+    // 월드 → CSS px
+    const cR = Math.cos(cam.shakeRot), sR = Math.sin(cam.shakeRot);
+    const cxp = cssW * 0.5 + cam.shakeX, cyp = cssH * 0.5 + cam.shakeY;
+    const w2s = (x, y, z = 0) => {
+      const dx = (x - cam.x) * cam.S;
+      const dy = (y - cam.y) * cam.S * SIN50 - z * cam.S * COS50;
+      return [cxp + dx * cR - dy * sR, cyp + dx * sR + dy * cR];
+    };
+    this._w2s = w2s;
+
+    // ================= 1) SCENE FBO =================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fb);
+    gl.viewport(0, 0, this.scene.w, this.scene.h);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0.08, 0.085, 0.075, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // 1a) 배경
+    gl.useProgram(this.p.bg);
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.bg);
+    gl.uniform1i(gl.getUniformLocation(this.p.bg, "uBG"), 0);
+    gl.uniform2f(gl.getUniformLocation(this.p.bg, "uRes"), cssW, cssH);
+    gl.uniform1f(gl.getUniformLocation(this.p.bg, "uDpr"), this.dpr);
+    gl.uniform2f(gl.getUniformLocation(this.p.bg, "uCam"), cam.x, cam.y);
+    gl.uniform1f(gl.getUniformLocation(this.p.bg, "uPxPerM"), cam.S);
+    gl.uniform2f(gl.getUniformLocation(this.p.bg, "uShake"), cam.shakeX, cam.shakeY);
+    gl.uniform1f(gl.getUniformLocation(this.p.bg, "uShakeRot"), cam.shakeRot);
+    gl.uniform2f(gl.getUniformLocation(this.p.bg, "uWorld"), WORLD_W, WORLD_H);
+    gl.uniform1f(gl.getUniformLocation(this.p.bg, "uTime"), frame.time);
+    gl.uniform1f(gl.getUniformLocation(this.p.bg, "uCloud"), w.cloudAmt);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 1b) 지면 데칼 (폭발 그을음·혈흔)
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (frame.decals && frame.decals.length) {
+      this.n8 = 0;
+      for (const d of frame.decals) {
+        const [sx, sy] = w2s(d.x, d.y, 0);
+        const rx = d.r * cam.S, ry = d.r * cam.S * SIN50;
+        const fade = d.ttl > 3 ? 1 : Math.max(0, d.ttl / 3);
+        this._quad8(sx - rx, sy - ry, sx + rx, sy + ry, 0, 0, 1, 1, d.color[0], d.color[1], d.color[2], d.alpha * fade);
+      }
+      gl.useProgram(this.p.soft);
+      gl.uniform2f(gl.getUniformLocation(this.p.soft, "uRes"), cssW, cssH);
+      this._uploadDraw8(this.p.soft, undefined, this.n8);
+    }
+
+    // 1c) 스프라이트 (병사 + 지프) — y(depth) 오름차순
+    const items = [];
+    for (const u of frame.units) items.push({ kind: "unit", y: u.y, u });
+    for (const p of frame.props || []) items.push({ kind: "prop", y: p.y, p });
+    items.sort((a, b) => a.y - b.y);
+
+    gl.useProgram(this.p.sprite);
+    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), cssW, cssH);
+    for (const it of items) {
+      if (it.kind === "unit") this._drawUnit(it.u, cam, w2s, items);
+      else this._drawProp(it.p, cam, w2s, items);
+    }
+
+    // 1d) 파티클 — 연기·흙·혈흔 (soft 원형)
+    if (frame.particles && frame.particles.length) {
+      this.n8 = 0;
+      for (const p of frame.particles) {
+        const t = 1 - p.ttl / p.life;
+        const [sx, sy] = w2s(p.x, p.y, p.z || 0);
+        const rr = Math.max(0.6, (p.s0 + (p.s1 - p.s0) * t) * cam.S);
+        let a = p.a0;
+        if (p.kind === "smoke") a *= Math.pow(Math.max(0, 1 - t), 1.15) * Math.min(1, t * 7 + 0.25);
+        else a *= Math.max(0, 1 - t);
+        if (a <= 0.004) continue;
+        this._quad8(sx - rr, sy - rr, sx + rr, sy + rr, 0, 0, 1, 1, p.color[0], p.color[1], p.color[2], a);
+      }
+      gl.useProgram(this.p.soft);
+      gl.uniform2f(gl.getUniformLocation(this.p.soft, "uRes"), cssW, cssH);
+      this._uploadDraw8(this.p.soft, undefined, this.n8);
+    }
+
+    // ================= 2) LIGHT FBO (가산) =================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.light.fb);
+    gl.viewport(0, 0, this.light.w, this.light.h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+
+    const ls = this.lightScale;
+    const w2sl = (x, y, z = 0) => { const p = w2s(x, y, z); return [p[0] * ls, p[1] * ls]; };
+    const lw = this.light.w, lh = this.light.h;
+
+    // 2a) 점광원 목록: 정적(텐트 등불·전조등, 밤에만) + 동적(시뮬)
+    const lights = [];
+    if (w.nightAmt > 0.02) {
+      const fl = 0.92 + 0.05 * Math.sin(frame.time * 11.3) + 0.03 * Math.sin(frame.time * 23.7 + 1.7);
+      // 텐트 입구 등불 (2,700K 계열 랜턴)
+      lights.push({ x: 3.65, y: -2.55, z: 0.8, radius: 3.2, color: [1.0, 0.68, 0.30], intensity: 0.58 * fl * w.nightAmt, wet: 1 });
+      // 윌리스 지프 전조등 (두 등 사이 중앙 1개 점광원 + 약한 반사)
+      lights.push({ x: -4.10, y: -4.95, z: 0.5, radius: 2.3, color: [1.0, 0.90, 0.72], intensity: 0.46 * w.nightAmt, wet: 1 });
+    }
+    for (const L of frame.lights) {
+      const k = Math.max(0, L.ttl / L.life);
+      const env = L.key === "explosion" ? Math.pow(k, 0.65) : k;
+      const inten = (L.intensity || 1) * env;
+      if (inten <= 0.004) continue;
+      lights.push({ ...L, intensity: inten });
+    }
+
+    // 글로우
+    gl.useProgram(this.p.light);
+    gl.uniform2f(gl.getUniformLocation(this.p.light, "uRes"), lw, lh);
+    gl.uniform1f(gl.getUniformLocation(this.p.light, "uMode"), 0.0);
+    gl.uniform1f(gl.getUniformLocation(this.p.light, "uTime"), frame.time);
+    this.n8 = 0;
+    for (const L of lights) {
+      const [sx, sy] = w2sl(L.x, L.y, L.z || 0);
+      const r = L.radius * cam.S * ls;
+      this._quad8(sx - r, sy - r, sx + r, sy + r, -1, -1, 1, 1, L.color[0], L.color[1], L.color[2], L.intensity);
+    }
+    this._uploadDraw8(this.p.light, undefined, this.n8);
+
+    // 젖은 반사 글로우 (비/밤일 때만, 광원 아래로 길게 늘어진 물결 반사)
+    const wetAmt = w.wetAmt;
+    if (wetAmt > 0.02) {
+      gl.uniform1f(gl.getUniformLocation(this.p.light, "uMode"), 1.0);
+      this.n8 = 0;
+      for (const L of lights) {
+        if (L.wet === 0) continue;
+        const [sx, sy] = w2sl(L.x, L.y, L.z || 0);
+        const r = L.radius * cam.S * ls;
+        const hw = r * 0.60, cy = sy + r * 1.05, hh = r * 1.75;
+        this._quad8(sx - hw, cy - hh, sx + hw, cy + hh, -1, -1, 1, 1, L.color[0], L.color[1], L.color[2], L.intensity * wetAmt * 0.62);
+      }
+      this._uploadDraw8(this.p.light, undefined, this.n8);
+    }
+
+    // 2b) 예광탄 스트릭 (가산)
+    if (frame.tracers && frame.tracers.length) {
+      gl.useProgram(this.p.tracer);
+      gl.uniform2f(gl.getUniformLocation(this.p.tracer, "uRes"), lw, lh);
+      this.n8 = 0;
+      for (const tr of frame.tracers) {
+        const A = w2sl(tr.x0, tr.y0, 0.85);
+        const B = w2sl(tr.x1, tr.y1, 0.55);
+        const dx = B[0] - A[0], dy = B[1] - A[1];
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) continue;
+        const ux = dx / dist, uy = dy / dist;
+        const head = Math.min(dist, tr.t * 900 * ls);
+        const tailLen = 26 * ls;
+        const tail = Math.max(0, head - tailLen);
+        if (head <= tail) continue;
+        const ax = A[0] + ux * tail, ay = A[1] + uy * tail;
+        const bx = A[0] + ux * head, by = A[1] + uy * head;
+        const nx = -uy, ny = ux;
+        const hw = 4.4 * ls;
+        const a = tr.alpha === undefined ? 1.0 : tr.alpha;
+        const p1 = [ax + nx * hw, ay + ny * hw], p2 = [ax - nx * hw, ay - ny * hw];
+        const p3 = [bx + nx * hw, by + ny * hw], p4 = [bx - nx * hw, by - ny * hw];
+        this._v8(p1[0], p1[1], 1, 0, 1, 1, 1, a);
+        this._v8(p2[0], p2[1], -1, 0, 1, 1, 1, a);
+        this._v8(p3[0], p3[1], 1, 1, 1, 1, 1, a);
+        this._v8(p1[0], p1[1], 1, 0, 1, 1, 1, a);
+        this._v8(p3[0], p3[1], 1, 1, 1, 1, 1, a);
+        this._v8(p4[0], p4[1], -1, 1, 1, 1, 1, a);
+      }
+      this._uploadDraw8(this.p.tracer, undefined, this.n8);
+    }
+
+    // ================= 3) POST → 기본 프레임버퍼 =================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.disable(gl.BLEND);
+    const pp = this.p.post;
+    gl.useProgram(pp);
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.scene.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.light.tex);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.luts[w.prev] || this.luts.day);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.luts[w.cur] || this.luts.day);
+    const U = (n) => gl.getUniformLocation(pp, n);
+    gl.uniform1i(U("uScene"), 0); gl.uniform1i(U("uLight"), 1); gl.uniform1i(U("uLutA"), 2); gl.uniform1i(U("uLutB"), 3);
+    gl.uniform1f(U("uLutMix"), w.lutMix);
+    gl.uniform1f(U("uLightPre"), w.params.lightPre);
+    gl.uniform1f(U("uLightPost"), w.params.lightPost);
+    gl.uniform1f(U("uBloom"), w.params.bloom);
+    gl.uniform1f(U("uVig"), w.params.vig);
+    gl.uniform1f(U("uGrain"), w.params.grain);
+    gl.uniform1f(U("uFog"), w.params.fog);
+    gl.uniform3f(U("uFogColor"), w.params.fogColor[0], w.params.fogColor[1], w.params.fogColor[2]);
+    gl.uniform1f(U("uTime"), frame.time);
+    gl.uniform1f(U("uAspect"), cssW / cssH);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // ================= 4) RAIN OVERLAY =================
+    // (비 입자 위치 갱신은 main.update 에서 renderer._updateRain(dt, rainAmt) 로 수행)
+    if (w.rainAmt > 0.02) this._drawRain(w, cam);
+
+    gl.bindVertexArray(null);
+  }
+
+  // ---------- 병사 스프라이트 ----------
+  _drawUnit(u, cam, w2s, items) {
+    const gl = this.gl;
+    const m = this.manifest;
+    // split(Blender) 아틀라스가 소총수 1종만으로 렌더된 경우, 다른 역할도 그 모델로 대체해 그린다
+    const role = this.atlas.roleByKey[u.role] || (m.mode === "split" ? (m.roles || [])[0] : null);
+    if (!role) return;
+    const cell = this.cell;
+    const heightPx = (cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * (u.scale || 1);
+    const [sx, sy] = w2s(u.x, u.y, 0);
+    const x0 = sx - heightPx * this.anchor.x / cell;
+    const y0 = sy - heightPx * this.anchor.y / cell;
+    const x1 = x0 + heightPx, y1 = y0 + heightPx;
+
+    const tint = u.tint || [1, 1, 1];
+    const flash = u.hitT > 0 ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
+    const r = Math.min(1.2, tint[0] + flash), g = Math.min(1.2, tint[1] + flash * 0.9), b = Math.min(1.2, tint[2] + flash * 0.75);
+    const alpha = u.alpha === undefined ? 1 : u.alpha;
+    if (alpha <= 0.01) return;
+
+    if (m.mode === "split") {
+      // Blender 아틀라스: legs(8방향×걷기 프레임) + torso(16방향) 분리 합성
+      const legs = this.atlasTex.legs, torso = this.atlasTex.torso;
+      const ls = this.atlasSize.legs, ts = this.atlasSize.torso;
+      if (!legs || !torso) return;
+      const d8 = dir8FromAngle(u.facing), d16 = dir16FromAngle(u.facing);
+      const legFrames = m.legs.frames.length || 8, torsoFrames = m.torso.frames.length || 4;
+      let lf = 0;
+      if (u.moving) lf = Math.floor(u.walkPhase * legFrames) % legFrames;
+      let tf = 0;
+      const fiDead = m.torso.frames.indexOf("dead");
+      const fiFire = m.torso.frames.indexOf("fire");
+      if (u.dead && fiDead >= 0) tf = fiDead;
+      else if (u.muzzleT > 0 && fiFire >= 0) tf = fiFire;
+      // legs 먼저
+      this.n8 = 0;
+      const lu0 = (d8 * cell) / ls[0], lv0 = (lf * cell) / ls[1];
+      this._quad8(x0, y0, x1, y1, lu0, lv0, lu0 + cell / ls[0], lv0 + cell / ls[1], r, g, b, alpha);
+      gl.useProgram(this.p.sprite);
+      gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+      this._uploadDraw8(this.p.sprite, legs, this.n8);
+      // torso
+      this.n8 = 0;
+      const tu0 = (d16 * cell) / ts[0], tv0 = (tf * cell) / ts[1];
+      this._quad8(x0, y0, x1, y1, tu0, tv0, tu0 + cell / ts[0], tv0 + cell / ts[1], r, g, b, alpha);
+      this._uploadDraw8(this.p.sprite, torso, this.n8);
+      return;
+    }
+
+    // combined (placeholder)
+    const sheet = this.atlasTex.soldiers;
+    const sz = this.atlasSize.soldiers;
+    if (!sheet) return;
+    const d8 = dir8FromAngle(u.facing);
+    const frames = m.frames || ["idle", "walkA", "walkB", "fire", "dead"];
+    let fi;
+    if (u.dead) fi = frames.indexOf("dead");
+    else if (u.muzzleT > 0) fi = frames.indexOf("fire");
+    else if (u.moving) fi = frames.indexOf("walkA") + (Math.floor(u.walkPhase) % 2);
+    else fi = frames.indexOf("idle");
+    if (fi < 0) fi = 0;
+    const rowIdx = role.row * role.rows + fi;
+    const u0 = (d8 * cell) / sz[0], v0 = (rowIdx * cell) / sz[1];
+    this.n8 = 0;
+    this._quad8(x0, y0, x1, y1, u0, v0, u0 + cell / sz[0], v0 + cell / sz[1], r, g, b, alpha);
+    gl.useProgram(this.p.sprite);
+    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+    this._uploadDraw8(this.p.sprite, sheet, this.n8);
+  }
+
+  // ---------- 소품(윌리스 지프) ----------
+  _drawProp(p, cam, w2s, items) {
+    const m = this.manifest;
+    const prop = (m.props || {})[p.key];
+    if (!prop || !prop.image) return;
+    const gl = this.gl;
+    const wpx = (prop.worldW || 1.9) * cam.S;
+    const hpx = (prop.worldL || 3.5) * cam.S * SIN50;
+    const [sx, sy] = w2s(p.x, p.y, 0);     // 아래 중앙 앵커
+    const x0 = sx - wpx / 2, y0 = sy - hpx, x1 = sx + wpx / 2, y1 = sy;
+    const t = p.tint || [1, 1, 1];
+    const flip = !!(p.flipY || prop.flipY);
+    const v0 = flip ? 1 : 0, v1 = flip ? 0 : 1;
+    let tex = this.atlasTex[p.key];
+    if (!tex) {
+      if (!this._jeepTex) this._jeepTex = this._texFromImage(prop.image, true);
+      tex = this._jeepTex;
+    }
+    this.n8 = 0;
+    this._quad8(x0, y0, x1, y1, 0, v0, 1, v1, t[0], t[1], t[2], 1);
+    gl.useProgram(this.p.sprite);
+    gl.uniform2f(gl.getUniformLocation(this.p.sprite, "uRes"), this.cssW, this.cssH);
+    this._uploadDraw8(this.p.sprite, tex, this.n8);
+  }
+
+  // ---------- 비 오버레이 (기본 FB) ----------
+  _drawRain(w, cam) {
+    const gl = this.gl;
+    const cssW = this.cssW, cssH = this.cssH;
+    const night = w.nightAmt;
+    // 색: 낮 비 #AAB6BA, 밤 #9FB3C8 계열
+    const nr = 0.67 + 0.02 * night, ng = 0.71 + 0.04 * night, nb = 0.73 + 0.05 * night;
+    const fr = 0.52, fg = 0.56, fb = 0.58;
+    const dx = Math.sin(12 * Math.PI / 180), dy = Math.cos(12 * Math.PI / 180);
+    const px = -dy, py = dx;   // 진행 방향의 수직
+
+    this.n10 = 0;
+    const pushDrop = (d, cr, cg, cb) => {
+      const hx = d.x, hy = d.y;
+      const tx = hx - dx * d.len, ty = hy - dy * d.len;
+      const hw = d.w * 0.5;
+      // 꼬리(t=0) ~ 머리(t=1)
+      this._v10(tx + px * hw, ty + py * hw, 1, 0, cr, cg, cb, d.a, 0, 0);
+      this._v10(tx - px * hw, ty - py * hw, -1, 0, cr, cg, cb, d.a, 0, 0);
+      this._v10(hx + px * hw, hy + py * hw, 1, 1, cr, cg, cb, d.a, 0, 0);
+      this._v10(tx + px * hw, ty + py * hw, 1, 0, cr, cg, cb, d.a, 0, 0);
+      this._v10(hx + px * hw, hy + py * hw, 1, 1, cr, cg, cb, d.a, 0, 0);
+      this._v10(hx - px * hw, hy - py * hw, -1, 1, cr, cg, cb, d.a, 0, 0);
+    };
+    for (const d of this.rain.far) pushDrop(d, fr, fg, fb);
+    for (const d of this.rain.near) pushDrop(d, nr, ng, nb);
+    // 파문 링
+    for (const r of this.rain.ripples) {
+      const t = r.life / r.ttl;
+      const s = r.size * (0.5 + t * 0.9);
+      const a = 0.30 * (1 - t);
+      this._v10(r.x - s, r.y - s * 0.45, -1, -1, nr, ng, nb, a, 1, t);
+      this._v10(r.x + s, r.y - s * 0.45, 1, -1, nr, ng, nb, a, 1, t);
+      this._v10(r.x + s, r.y + s * 0.45, 1, 1, nr, ng, nb, a, 1, t);
+      this._v10(r.x - s, r.y - s * 0.45, -1, -1, nr, ng, nb, a, 1, t);
+      this._v10(r.x + s, r.y + s * 0.45, 1, 1, nr, ng, nb, a, 1, t);
+      this._v10(r.x - s, r.y + s * 0.45, -1, 1, nr, ng, nb, a, 1, t);
+    }
+    if (this.n10 === 0) return;
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.p.rain);
+    gl.uniform2f(gl.getUniformLocation(this.p.rain, "uRes"), cssW, cssH);
+    gl.uniform1f(gl.getUniformLocation(this.p.rain, "uAmt"), w.rainAmt);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rainBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.arr10.subarray(0, this.n10 * 10));
+    gl.bindVertexArray(this.vao10);
+    gl.drawArrays(gl.TRIANGLES, 0, this.n10);
+    this.n10 = 0;
+    gl.disable(gl.BLEND);
+  }
+
+  // ---------- 정보 ----------
+  info() {
+    const gl = this.gl;
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    return {
+      webgl2: true,
+      version: gl.getParameter(gl.VERSION),
+      renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+      vendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+      canvas: [this.canvas.width, this.canvas.height],
+      css: [this.cssW, this.cssH],
+      dpr: this.dpr,
+      maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      sceneFbo: [this.scene.w, this.scene.h],
+      lightFbo: [this.light.w, this.light.h],
+    };
+  }
+}

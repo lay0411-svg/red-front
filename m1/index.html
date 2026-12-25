@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d0f">
+<title>붉은 전선 M1 · WebGL2 수직 슬라이스 (임시 스프라이트)</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #d8d2c2;
+    --ink-dim: #9d988c;
+    --amber: #c9a35a;
+    --amber-hi: #f0d79a;
+    --olive: #6e6a4e;
+    --panel: rgba(12, 14, 14, 0.78);
+    --line: rgba(201, 194, 174, 0.32);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0b0d0f; color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  #gl {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none; background: #1e201c;
+  }
+  #topbar {
+    position: fixed; left: 0; right: 0; top: 0; z-index: 5;
+    padding: calc(8px + var(--safe-t)) 12px 22px;
+    background: linear-gradient(rgba(6, 8, 9, 0.82), rgba(6, 8, 9, 0.42) 62%, rgba(6, 8, 9, 0));
+    pointer-events: none;
+  }
+  #titleRow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  #title { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: #ece5d2; text-shadow: 0 1px 3px #000; }
+  #title span { font-size: 11px; font-weight: 600; color: var(--ink-dim); letter-spacing: 0; }
+  #badge {
+    display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 3px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.01em;
+    color: var(--amber-hi); border: 1px solid rgba(201, 163, 90, 0.75);
+    background: rgba(20, 18, 12, 0.72);
+  }
+  #badge.blender { color: #b7e0b0; border-color: rgba(146, 196, 137, 0.75); background: rgba(12, 22, 12, 0.72); }
+  #perfRow { margin-top: 4px; font: 600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfc8b3; opacity: 0.92; text-shadow: 0 1px 2px #000; }
+  #hint { margin-top: 2px; font-size: 10px; color: #b8b09c; opacity: 0.85; text-shadow: 0 1px 2px #000; }
+
+  #bottom {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 26px 10px calc(8px + var(--safe-b));
+    background: linear-gradient(rgba(6, 8, 9, 0), rgba(6, 8, 9, 0.72) 34%, rgba(6, 8, 9, 0.92));
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .lbl { flex: 0 0 30px; font-size: 10px; font-weight: 700; color: var(--ink-dim); letter-spacing: 0.02em; }
+  button {
+    appearance: none; -webkit-appearance: none;
+    flex: 1 1 0; min-height: 42px; padding: 0 6px; border-radius: 6px;
+    border: 1px solid var(--line); background: rgba(22, 24, 22, 0.78); color: var(--ink);
+    font-family: inherit; font-size: 13px; font-weight: 700; letter-spacing: -0.02em;
+    touch-action: manipulation; cursor: pointer; white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  }
+  button:active { transform: translateY(1px); }
+  button.on {
+    background: linear-gradient(#7c7754, #57543c);
+    border-color: var(--amber); color: #fbf3dc;
+    box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.22), 0 0 10px rgba(201, 163, 90, 0.22);
+  }
+  #combatBtn {
+    flex: 1 1 auto; min-height: 46px; font-size: 15px; font-weight: 800; letter-spacing: 0.02em;
+    background: linear-gradient(#82401f, #4e2412); border-color: #cf8642; color: #ffe9c8;
+    box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.2);
+  }
+  #combatBtn.active { background: linear-gradient(#5e2a14, #3a180c); border-color: #ffb463; color: #fff0d6; }
+  #note {
+    font-size: 9.5px; line-height: 1.35; color: #a39d90; letter-spacing: -0.01em;
+    text-shadow: 0 1px 2px #000;
+  }
+  #note b { color: #c9c2ae; font-weight: 700; }
+  @media (max-height: 700px) {
+    #note { display: none; }
+    button { min-height: 38px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="붉은 전선 M1 WebGL2 수직 슬라이스"></canvas>
+
+<div id="topbar">
+  <div id="titleRow">
+    <div id="title">붉은 전선 <span>M1 · WebGL2 수직 슬라이스</span></div>
+  </div>
+  <div id="badge">임시 스프라이트 · 플레이스홀더 (Blender 아틀라스 대기)</div>
+  <div id="perfRow">FPS -- · -- ms · A안 36px/m · zoom 1.00×</div>
+  <div id="hint">드래그: 카메라 이동 · 버튼: 날씨/배율/교전</div>
+</div>
+
+<div id="bottom">
+  <div class="row" id="weatherRow">
+    <span class="lbl">날씨</span>
+    <button type="button" data-w="day" class="on">낮</button>
+    <button type="button" data-w="rain">비</button>
+    <button type="button" data-w="night">밤</button>
+  </div>
+  <div class="row" id="zoomRow">
+    <span class="lbl">배율</span>
+    <button type="button" data-z="A">A안 40px</button>
+    <button type="button" data-z="B">B안 26px</button>
+    <button type="button" data-z="auto" class="on">자동줌</button>
+  </div>
+  <div class="row">
+    <button type="button" id="combatBtn">⚔ 교전 발동</button>
+  </div>
+  <div id="note"><b>임시 플레이스홀더:</b> 코드로 그린 실루엣 스프라이트 · 윌리스 지프(험비 아님) · 의무병 흰 완장(적십자 없음) · 4 vs 4 자동 교전. Blender 아틀라스(<b>assets/sprites/*.png + atlas.json</b>)를 떨어뜨리면 그대로 교체됩니다.</div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
