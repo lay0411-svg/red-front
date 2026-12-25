@@ -134,14 +134,14 @@ export class Fallback2D {
         if (!role) continue;
         const h = (this.cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * (u.scale || 1);
         let [sx, sy] = w2s(u.x, u.y, 0);
-        if (u.moving && !u.dead) { sx += Math.sin(u.walkPhase * 5.2) * 0.9; sy -= Math.abs(Math.sin(u.walkPhase * 5.2)) * 1.15; }
+        if (u.moving && !u.dead) { const ph = (u.walkPhase || 0) * Math.PI * 2; sy -= (0.5 - 0.5 * Math.cos(ph)) * 0.07 * cam.S * COS50; }
         const x0 = sx - h * this.anchor.x / this.cell, y0 = sy - h * this.anchor.y / this.cell;
-        const d8 = dir8FromAngle(u.facing);
+        const d8 = (u.dir8 !== undefined && u.dir8 !== null) ? u.dir8 : dir8FromAngle(u.facing);
         const frames = m.frames || ["idle", "walkA", "walkB", "fire", "dead"];
         let fi = frames.indexOf("idle");
         if (u.dead) fi = frames.indexOf("dead");
         else if (u.muzzleT > 0) fi = frames.indexOf("fire");
-        else if (u.moving) fi = frames.indexOf("walkA") + (Math.floor(u.walkPhase) % 2);
+        else if (u.moving) fi = frames.indexOf("walkA") + (((Math.floor((u.walkPhase || 0) * 2) % 2) + 2) % 2);
         if (fi < 0) fi = 0;
         const row = (m.mode === "split" ? 0 : role.row) * (m.mode === "split" ? 1 : role.rows) + fi;
         const sheet = this.atlas.images[m.mode === "split" ? "torso" : "soldiers"];

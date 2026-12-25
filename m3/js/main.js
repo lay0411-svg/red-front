@@ -10,7 +10,7 @@
 
 import { loadAtlas, loadImage } from "./atlas.js";
 import { Renderer, WEATHER, SIN50, COS50, WORLD_W, WORLD_H } from "./renderer.js";
-import { Sim, RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ, JEEP_CAPACITY } from "./sim.js";
+import { Sim, RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ, JEEP_CAPACITY, M4C, CHARGE, SMOKE, MOTION } from "./sim.js";
 import {
   OBJECTIVES, SQUAD_MAX, SANDBAG_MAX, CP_START, REINFORCE, MAP_SCALE, ALLY_TOTAL, AXIS_TOTAL, BATTALION_SIZE,
   SHOP_ITEMS, SHOP_BY_KEY, FLARE, AIRSTRIKE, JEEP, TENT, FORT, MORTAR_COST, HQ_PASSIVE, CP_CAPTURE,
@@ -41,6 +41,14 @@ const el = {
   btnFlare: $("btnFlare"),
   btnAirstrike: $("btnAirstrike"),
   btnMedic: $("btnMedic"),
+  btnCharge: $("btnCharge"),
+  btnSmoke: $("btnSmoke"),
+  frontBar: $("frontBar"),
+  frontFill: $("frontFill"),
+  frontPct: $("frontPct"),
+  killFeed: $("killFeed"),
+  banner: $("banner"),
+  bannerText: $("bannerText"),
   btnReinforce: $("btnReinforce"),
   btnShop: $("btnShop"),
   btnJeep: $("btnJeep"),
@@ -123,6 +131,7 @@ const state = {
   pendingTap: null,
   needsRender: false,
   tickRing: [],
+  frontHist: [],
 };
 
 const sim = new Sim();
@@ -382,6 +391,8 @@ function buildFrame(dt) {
       dead: !u.alive, deadAge: u.deadAge, hitT: u.hitT, alpha: u.alpha, tint: u.tint, scale: u.scale,
       selected: u.selected, barT: u.barT, hpFrac: u.maxHp > 0 ? u.hp / u.maxHp : 0,
       inJeep: u.inJeep,
+      // M4-C 모션
+      recoilT: u.recoilT, crouch: u.crouch, dir8: u.dir8, deathDir: u.deathDir,
     })),
     props,
     particles: sim.particles,
@@ -452,6 +463,9 @@ function updateHud(now) {
   }
   if (html !== lastChipsHtml) { el.objChips.innerHTML = html; lastChipsHtml = html; }
 
+  updateFrontBar();
+  updateKillFeed();
+  updateBanner();
   updateActionButtons();
   updateDrawerState();
   updateShopState();
@@ -461,11 +475,86 @@ function updateHud(now) {
 }
 function refreshHudNow() { updateHud(performance.now()); }
 
+// M4-C 전선 게이지 — 전진이면 초록 펄스, 후퇴면 빨간 깜박임
+let lastFrontHistT = 0;
+function updateFrontBar() {
+  const F = sim.director ? sim.director.F : 0;
+  const t = sim.time;
+  state.frontHist.push({ t, F });
+  while (state.frontHist.length > 2 && state.frontHist[1].t <= t - 1.0) state.frontHist.shift();
+  const prev = state.frontHist[0].F;
+  const dF = F - prev;
+  const pct = Math.round(F * 100);
+  if (F >= 0) {
+    el.frontFill.style.left = "50%";
+    el.frontFill.style.width = `${Math.min(50, F * 50)}%`;
+  } else {
+    el.frontFill.style.left = `${50 + F * 50}%`;
+    el.frontFill.style.width = `${Math.min(50, -F * 50)}%`;
+  }
+  el.frontPct.textContent = (pct > 0 ? "+" : "") + pct + "%";
+  el.frontBar.classList.toggle("push", dF > 0.004);
+  el.frontBar.classList.toggle("lose", dF < -0.004);
+  el.frontBar.dataset.f = F.toFixed(3);
+  lastFrontHistT = t;
+}
+
+// M4-C 킬피드 — 최대 5줄, 3초 유지 후 페이드
+let lastFeedHtml = "";
+function updateKillFeed() {
+  const now = sim.time;
+  const recent = sim.killFeed.filter((k) => now - k.t <= 3.2).slice(-5);
+  let html = "";
+  for (const k of recent) {
+    const age = now - k.t;
+    const cls = age > 2.6 ? " fade" : "";
+    const side = k.killerTeam === 0 ? " ally" : (k.killerTeam === 1 ? " axis" : "");
+    html += `<div class="kf-line${side}${cls}">${k.text}</div>`;
+  }
+  if (html !== lastFeedHtml) { el.killFeed.innerHTML = html; lastFeedHtml = html; }
+}
+
+// M4-C 돌파/반격 배너 (2.5초)
+let bannerShownId = -1;
+function updateBanner() {
+  const now = sim.time;
+  let cur = null;
+  for (let i = sim.banners.length - 1; i >= 0; i--) {
+    const b = sim.banners[i];
+    if (now - b.t >= 0 && now - b.t < b.life) { cur = b; break; }
+  }
+  if (!cur) {
+    if (!el.banner.hidden) { el.banner.hidden = true; el.banner.classList.remove("show"); }
+    bannerShownId = -1;
+    return;
+  }
+  if (bannerShownId !== cur.id) {
+    bannerShownId = cur.id;
+    el.bannerText.textContent = cur.text;
+    el.banner.hidden = false;
+    el.banner.className = "kind-" + (cur.kind || "info");
+    // reflow 후 show → 애니메이션 재생
+    void el.banner.offsetWidth;
+    el.banner.classList.add("show");
+  } else if (!el.banner.classList.contains("show")) {
+    el.banner.classList.add("show");
+  }
+  el.banner.dataset.text = cur.text;
+}
+
 function updateActionButtons() {
   const play = sim.phase === "play";
   const g = sim.cooldown.grenade, m = sim.cooldown.mortar, h = sim.cooldown.medic;
   const fl = sim.cooldown.flare, ai = sim.cooldown.airstrike;
+  const ch = sim.cooldown.charge || 0, sm = sim.cooldown.smoke || 0;
   const radio = sim.hasRadio(), medic = sim.hasMedic();
+  // M4-C 전군 돌격 · 연막탄 버튼
+  el.btnCharge.textContent = ch > 0 ? `돌격 ${ch.toFixed(1)}s` : "전군 돌격";
+  el.btnCharge.classList.toggle("cooling", ch > 0 || !play || sim.cp < CHARGE.cost);
+  el.btnCharge.classList.toggle("armed", sim.chargeT > 0);
+  el.btnSmoke.textContent = state.aim === "smoke" ? "연막 · 탭…" : sm > 0 ? `연막 ${sm.toFixed(1)}s` : "연막탄";
+  el.btnSmoke.classList.toggle("armed", state.aim === "smoke");
+  el.btnSmoke.classList.toggle("cooling", sm > 0 || !play || sim.cp < SMOKE.cost);
 
   el.btnGrenade.textContent = state.aim === "grenade" ? "수류탄 · 탭…" : g > 0 ? `수류탄 ${g.toFixed(1)}s` : "수류탄";
   el.btnGrenade.classList.toggle("armed", state.aim === "grenade");
@@ -676,6 +765,31 @@ function onAction(kind) {
   if (sim.phase !== "play") return;
   if (state.drawerOpen) closeDrawer();
   if (state.shopOpen) closeShop();
+  // M4-C: 전군 돌격 · 연막탄
+  if (kind === "charge") {
+    const r = sim.cmdCharge();
+    if (!r.ok) flashHint(reasonText(r));
+    else flashHint(`전군 돌격! ${CHARGE.buffS}초간 전 중대·분대 이동속도 +25% (본진 ${CHARGE.cost} CP · 쿨 ${CHARGE.cd}초)`);
+    refreshHudNow();
+    return;
+  }
+  if (kind === "smoke") {
+    if (state.aim === "smoke") {
+      clearAim();
+      const t = sim.nearestEnemyPoint() || sim.allyCentroid();
+      if (!t) { flashHint("목표 지점이 없습니다"); refreshHudNow(); return; }
+      const r = sim.cmdSmoke(t.x, t.y);
+      if (!r.ok) flashHint(reasonText(r)); else flashHint(`연막탄 투척! 반경 ${SMOKE.radius}m · ${SMOKE.life}초`);
+      refreshHudNow();
+      return;
+    }
+    if (sim.cooldown.smoke > 0) { flashHint(`연막탄 준비 중 ${sim.cooldown.smoke.toFixed(1)}초`); return; }
+    if (sim.cp < SMOKE.cost) { flashHint(`본진 자금 부족 (${SMOKE.cost} CP 필요 · 보유 ${Math.floor(sim.cp)})`); return; }
+    state.aim = "smoke";
+    state.reinforceKind = null;
+    setAimBanner(`연막탄 — 연막 칠 지점을 탭 (본진 ${SMOKE.cost} CP · 쿨 ${SMOKE.cd}초 · 반경 ${SMOKE.radius}m · ${SMOKE.life}초)`);
+    return;
+  }
   // M4-B: 무전병 조명탄 · 전수기 공수 (본진 자금 지출)
   if (kind === "flare" || kind === "airstrike") {
     if (!sim.hasRadio()) { flashHint("무전병이 없습니다"); refreshHudNow(); return; }
@@ -866,6 +980,8 @@ el.btnGrenade.addEventListener("click", () => onAction("grenade"));
 el.btnMortar.addEventListener("click", () => onAction("mortar"));
 el.btnFlare.addEventListener("click", () => onAction("flare"));
 el.btnAirstrike.addEventListener("click", () => onAction("airstrike"));
+el.btnCharge.addEventListener("click", () => onAction("charge"));
+el.btnSmoke.addEventListener("click", () => onAction("smoke"));
 el.btnMedic.addEventListener("click", () => {
   const r = sim.cmdMedicHeal();
   flashHint(r.ok ? `응급치료 — ${r.healed}명 회복` : reasonText(r));
@@ -935,6 +1051,9 @@ function restart() {
   closeShop();
   toggleMiniExpand(false);
   state.lastTap = null;
+  state.frontHist.length = 0;
+  bannerShownId = -1;
+  lastFeedHtml = "";
   cancelPendingTap();
   el.overlay.hidden = true;
   overlayShownFor = null;
@@ -980,6 +1099,13 @@ function dispatchTap(cx, cy) {
     clearAim();
     const r = sim.cmdAirstrike(pick ? pick.x : wp.x, pick ? pick.y : wp.y);
     if (!r.ok) flashHint(reasonText(r)); else flashHint(`전투기 공수 요청! 본진 ${AIRSTRIKE.cost} CP · 1.6초 후 도착`);
+    refreshHudNow();
+    return;
+  }
+  if (state.aim === "smoke") {
+    clearAim();
+    const r = sim.cmdSmoke(wp.x, wp.y);
+    if (!r.ok) flashHint(reasonText(r)); else flashHint(`연막탄 투척! 본진 ${SMOKE.cost} CP · 반경 ${SMOKE.radius}m · ${SMOKE.life}초`);
     refreshHudNow();
     return;
   }
@@ -1199,6 +1325,7 @@ async function init() {
     MAP_SCALE, WORLD_W, WORLD_H, ALLY_TOTAL, AXIS_TOTAL, BATTALION_SIZE, SQUAD_MAX, SANDBAG_MAX,
     SHOP_ITEMS, FLARE, AIRSTRIKE, JEEP, TENT, FORT, MORTAR_COST, HQ_PASSIVE, CP_CAPTURE,
     KILL_PERSONAL, KILL_HQ, STAMINA_DRAIN_S, EXHAUST_S, MONEY_START, JEEP_CAPACITY, CP_START,
+    M4C, CHARGE, SMOKE, MOTION,
   };
   M3.audioInfo = () => audio.info();
   M3.setMuted = (m) => { const v = audio.setMuted(m); syncMuteBtn(); return v; };
@@ -1244,6 +1371,8 @@ async function init() {
   M3.cmdFlare = (x, y) => sim.cmdFlare(x, y);
   M3.cmdAirstrike = (x, y) => sim.cmdAirstrike(x, y);
   M3.cmdBuyItem = (key) => sim.cmdBuyItem(key);
+  M3.cmdCharge = () => sim.cmdCharge();
+  M3.cmdSmoke = (x, y) => sim.cmdSmoke(x, y);
   M3.forceExplosion = (x, y) => sim.explode(x === undefined ? 3.2 : x, y === undefined ? 9.4 : y, "grenade");
   M3.getStats = () => {
     const info = renderer ? renderer.info() : {};
@@ -1303,7 +1432,27 @@ async function init() {
       airstrikes: sim.airstrikes.map((a) => ({ x: a.x, y: a.y, t: +a.t.toFixed(2), warn: a.warn, px: +a.px.toFixed(1), py: +a.py.toFixed(1), dropped: a.dropped, strafeLeft: a.strafeLeft })),
       bombs: sim.bombs.length,
       tents: sim.tents.map((t) => ({ id: t.id, team: t.team, x: t.x, y: t.y, build: +t.build.toFixed(2), hp: Math.round(t.hp), maxHp: t.maxHp, barT: +(t.barT || 0).toFixed(2), dismantleT: +(t.dismantleT || 0).toFixed(2), spawnCd: +(t.spawnCd || 0).toFixed(2) })),
-      companies: sim.companies.map((c) => ({ id: c.id, objId: c.objId, alive: c.members.filter((m) => m.alive).length, anchor: [+c.anchor.x.toFixed(1), +c.anchor.y.toFixed(1)] })),
+      companies: sim.companies.map((c) => ({ id: c.id, objId: c.objId, alive: c.members.filter((m) => m.alive).length, anchor: [+c.anchor.x.toFixed(1), +c.anchor.y.toFixed(1)], state: c.state, qi: c.qi, queue: c.queue.map((q) => q.objId), dist: +(c.dist || 0).toFixed(1), stalled: !!c.stalled, contactT: +(c.contactT || 0).toFixed(2) })),
+      // M4-C 전선 디렉터 · 모션 · 피드백
+      frontline: {
+        F: +(sim.director ? sim.director.F : 0).toFixed(4),
+        surges: sim.director ? sim.director.surges : 0,
+        lastSurgeT: sim.director ? +sim.director.lastSurgeT.toFixed(1) : -99,
+        surgeCd: sim.director ? +sim.director.surgeCd.toFixed(1) : 0,
+        ownerChanges: sim.director ? sim.director.ownerChanges.slice(-12) : [],
+        allyHeld: sim.director ? [...sim.director.allyHeld] : [],
+        counterPending: sim.director ? sim.director.counterWaves.length : 0,
+        counterScheduled: sim.director ? sim.director.counterScheduled : 0,
+        supportCalls: sim.director ? sim.director.supportCalls : 0,
+        reserveWaves: sim.director ? sim.director.reserveWaves : 0,
+        chargeT: +sim.chargeT.toFixed(2),
+        surgeBuffT: +sim.surgeBuffT.toFixed(2),
+      },
+      smokes: sim.smokes.map((s) => ({ x: s.x, y: s.y, r: s.r, t: +s.t.toFixed(2), life: s.life, src: s.src })),
+      banners: sim.banners.slice(-4).map((b) => ({ text: b.text, kind: b.kind, t: +b.t.toFixed(2), life: b.life })),
+      bannerShown: !el.banner.hidden && el.banner.classList.contains("show") ? el.bannerText.textContent : null,
+      killFeed: sim.killFeed.slice(-6).map((k) => ({ text: k.text, t: +k.t.toFixed(2), killerTeam: k.killerTeam, victimTeam: k.victimTeam })),
+      killFeedDom: [...document.querySelectorAll("#killFeed .kf-line")].map((e) => e.textContent),
       stamina: (() => {
         const sq = sim.units.filter((u) => u.team === 0 && u.alive && u.squad);
         const avg = sq.length ? sq.reduce((s2, u) => s2 + u.stamina, 0) / sq.length : 0;

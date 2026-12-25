@@ -19,11 +19,16 @@ import {
   SHOP_ITEMS, SHOP_BY_KEY, STAMINA_DRAIN_S, EXHAUST_S, EXHAUST_SPEED_MUL, STAMINA_RECOVER_PER_S,
   MORTAR_COST, FLARE, AIRSTRIKE, JEEP, TENT, FORT, TENT_MAX_PER_TEAM,
 } from "./config.js";
+import { Director, M4C, CHARGE, SMOKE, axisRoleFor, AXIS_ROLE_PLAN } from "./m4c_director.js";
+import {
+  MOTION, updateFacing, separate, steerWhisker, advanceWalk, triggerRecoil, applyKnockback, updateExtras, corpseAlpha,
+} from "./m4c_motion.js";
 
 export {
   RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ,
   BATTALION_SIZE, ALLY_TOTAL, AXIS_TOTAL, SHOP_ITEMS, STAMINA_DRAIN_S, EXHAUST_S, FLARE, AIRSTRIKE, JEEP, TENT, FORT,
   HQ_PASSIVE, CP_CAPTURE, KILL_PERSONAL, KILL_HQ, MORTAR_COST,
+  M4C, CHARGE, SMOKE, MOTION, AXIS_ROLE_PLAN,
 };
 export const AI_TICK_DT = 1 / AI_TICK_HZ;
 
@@ -222,13 +227,19 @@ export class Sim {
       // 스폰 큐: 본진(hq·axis) 2자리·3초 / 점점 거점 1자리·6초
       spawnCd: 0, spawnCount: 0,
     }));
-    this.cooldown = { grenade: 0, mortar: 0, medic: 0, flare: 0, airstrike: 0 };
+    this.cooldown = { grenade: 0, mortar: 0, medic: 0, flare: 0, airstrike: 0, charge: 0, smoke: 0 };
     this.grenades = [];
     this.mortarCalls = [];
     this.healMarks = [];
     this.flares = [];
     this.airstrikes = [];
     this.bombs = [];
+    // M4-C 연막 · 피드 · 배너 · 전군 버프 타이머
+    this.smokes = [];
+    this.killFeed = [];
+    this.banners = [];
+    this.chargeT = 0;          // cmdCharge +25% 속도 지속
+    this.surgeBuffT = 0;       // Charge Surge +25% 속도 지속
     this.moveMarker = null;
     this.focusId = null;
     this.trauma = 0;
@@ -249,12 +260,13 @@ export class Sim {
     this.aiTicks = 0;
     this._qbuf = [];
     this._qbuf2 = [];
-    // M4-B 자율 대대 3개 중대
+    // M4-B 자율 대대 3개 중대 (M4-C: 목표 큐·상태기계는 Director 가 초기화)
     this.companies = ALLY_COMPANIES.map((c, i) => ({
       id: c.id, objId: c.objId, anchor: { x: c.anchor.x, y: c.anchor.y },
       members: [], route: null, routeGoal: null, holdAng: Math.PI / 2 + (i - 1) * 0.8, seed: i * 2.7 + 0.4, start: { x: c.anchor.x, y: c.anchor.y },
     }));
     this.bnAcc = 0;
+    this.director = new Director(this);
     this.buildCd = { allyFort: 0, axisFort: 0, allyTent: 10, axisTent: 10, allyTentLock: 0, axisTentLock: 0 };
     this.jeep = {
       x: JEEP_START.x, y: JEEP_START.y, heading: JEEP_START.heading,
@@ -267,7 +279,7 @@ export class Sim {
     this.stats = {
       shots: 0, hits: 0, kills: 0, explosions: 0, captures: 0, axisCaptures: 0, axisWaves: 0,
       heals: 0, grenades: 0, mortars: 0, sandbags: 0, reinforcements: 0, jeepDrives: 0, jeepDistance: 0,
-      commands: { move: 0, focus: 0, grenade: 0, mortar: 0, medic: 0, reinforce: 0, sandbag: 0, jeep: 0, flare: 0, airstrike: 0, shop: 0 },
+      commands: { move: 0, focus: 0, grenade: 0, mortar: 0, medic: 0, reinforce: 0, sandbag: 0, jeep: 0, flare: 0, airstrike: 0, shop: 0, charge: 0, smoke: 0 },
       // M4-A 동결 기능
       sandbagsDestroyed: 0, sandbagHits: 0,
       impacts: { ground: 0, water: 0, ricochet: 0 },
@@ -280,6 +292,10 @@ export class Sim {
       shopBuys: 0, flareCalls: 0, airstrikes: 0, airstrikeBombs: 0, strafeRounds: 0,
       jeepMgShots: 0, jeepRepairs: 0, jeepRearms: 0, jeepDestroyed: 0, jeepRespawns: 0,
       staminaExhaust: 0, tentRespawns: 0, hqFromKills: 0, personalFromKills: 0, battalionRespawns: 0,
+      // M4-C
+      surges: 0, surgeMortars: 0, surgeFlanks: 0, supportMortars: 0, smokeClouds: 0, charges: 0, smokeCalls: 0,
+      counterWaves: 0, reserveWaves: 0, companyTransitions: 0, companyRepaths: 0,
+      companyStates: { MARCH: 0, ASSAULT: 0, CAPTURE: 0, REGROUP: 0, REDEPLOY: 0 },
     };
     this._spawnAllies();
     this._spawnBattalion();
@@ -329,6 +345,8 @@ export class Sim {
       autoCd: 12,
       // M4-B 보병 스태미나·탈진 (v14-A2)
       stamina: 100, maxStamina: 100, exhausted: false, exhT: 0,
+      // M4-C 모션 필드
+      recoilT: 0, knockT: 0, knockVx: 0, knockVy: 0, crouch: false, dir8: null, deathDir: 1, blockedWalk: false, axRole: null,
     }, o);
   }
 
@@ -374,7 +392,7 @@ export class Sim {
     }
   }
 
-  _spawnAxisDefender(objId, x, y, kind = "rifle", hpBonus = 0) {
+  _spawnAxisDefender(objId, x, y, kind = "rifle", hpBonus = 0, axRole = "static") {
     const isMg = kind === "mg";
     const hp = (isMg ? 112 : 82) + hpBonus;
     const u = this._mkUnit({
@@ -383,6 +401,7 @@ export class Sim {
       hp, maxHp: hp, facing: 0, aimAngle: 0, tint: [0.93, 0.97, 1.0], state: "hold", fsm: "defend",
     });
     u.ai = "defend"; u.objId = objId; u.postX = x; u.postY = y; u.route = [];
+    u.axRole = axRole;
     this.units.push(u);
     this.hash.dirty = true;
     return u;
@@ -400,14 +419,14 @@ export class Sim {
         let x = clamp(o.x + Math.cos(ang) * rad, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
         let y = clamp(o.y + Math.sin(ang) * rad * 0.9, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
         if (this.blockedAt(x, y)) { const q = this._nearestFree(x, y, 6, o); if (q) { x = q.x; y = q.y; } else { x = o.x; y = o.y; } }
-        this._spawnAxisDefender(objId, x, y, kind);
+        this._spawnAxisDefender(objId, x, y, kind, 0, axisRoleFor(objId, i));
       }
     }
     for (const p of AXIS_PATROLS) {
       p.kinds.forEach((kind, i) => {
         const idx = (1 + i) % p.route.length;
         const [x, y] = p.route[idx];
-        const u = this._spawnAxisDefender("axis", x + (i - 1) * 0.8, y + 0.7, kind);
+        const u = this._spawnAxisDefender("axis", x + (i - 1) * 0.8, y + 0.7, kind, 0, "assault");
         u.ai = "patrol"; u.patrol = p.route; u.patrolIdx = (idx + 1) % p.route.length;
         u.pauseT = 0.6 + i * 0.7; u.postX = 0; u.postY = 0; u.objId = null;
         u.fsm = "advance"; u.fsmReason = "patrol";
@@ -422,7 +441,7 @@ export class Sim {
         let x = clamp(so.x + Math.cos(ang) * rad * 0.9, -WORLD_W / 2 + 1.5, WORLD_W / 2 - 1.5);
         let y = clamp(so.y + Math.sin(ang) * rad, -WORLD_H / 2 + 1.5, WORLD_H / 2 - 1.5);
         if (this.blockedAt(x, y)) { const q = this._nearestFree(x, y, 6); if (q) { x = q.x; y = q.y; } }
-        this._spawnAxisDefender(AXIS_SUPPORT.objId, x, y, kind);
+        this._spawnAxisDefender(AXIS_SUPPORT.objId, x, y, kind, 0, axisRoleFor("support", i));
       }
     }
   }
@@ -544,7 +563,7 @@ export class Sim {
       id: this.nextId++, team: 0, kind: "rifle", role: "allied_rifle", slot: null,
       delay, t: delay, ready: false, spawnObjId: null, tentId: null, x: null, y: null, hx: null, hy: null,
       manual: false, targetId: null, assault: false, postObjId: null, waveNew: false, bonus: 0,
-      squad: true, battalion: false, company: null,
+      squad: true, battalion: false, company: null, bundle: null, axRole: null,
     }, e);
     entry.delay = delay; entry.t = delay; entry.ready = false;
     this.respawnQueue.push(entry);
@@ -619,7 +638,7 @@ export class Sim {
       const ed = AXIS_EDGE_SPAWNS[(e.id || 0) % AXIS_EDGE_SPAWNS.length];
       sx = ed.x + (Math.random() - 0.5) * 2; sy = ed.y + (Math.random() - 0.5) * 2;
     }
-    const u = this._spawnAxisDefender(e.postObjId || (obj ? obj.id : "axis"), sx, sy, e.kind, e.bonus || 0);
+    const u = this._spawnAxisDefender(e.postObjId || (obj ? obj.id : "axis"), sx, sy, e.kind, e.bonus || 0, e.axRole || (e.assault ? "assault" : "static"));
     if (e.assault && e.targetId) this._startAssault(u, e.targetId);
     u.fsm = e.assault ? "advance" : "defend"; u.fsmReason = "respawn";
     this.hash.dirty = true;
@@ -632,6 +651,32 @@ export class Sim {
     const RQ = this.respawnQueue;
     for (const e of RQ) {
       if (!e.ready) { e.t = Math.max(0, e.t - dt); if (e.t <= 0) { e.t = 0; e.ready = true; } }
+    }
+    // M4-C 묶음 웨이브: 같은 bundle 이 ready 되면 출발지 거점에서 한꺼번에(연속) 출현 — 1명씩 트리클 방지
+    if (RQ.some((e) => e.bundle && e.ready)) {
+      const groups = new Map();
+      for (const e of RQ) {
+        if (!e.bundle || !e.ready) continue;
+        if (!groups.has(e.bundle)) groups.set(e.bundle, []);
+        groups.get(e.bundle).push(e);
+      }
+      for (const [, list] of groups) {
+        const first = list[0];
+        let o = first.spawnObjId ? this.getObjective(first.spawnObjId) : null;
+        if (o && o.owner !== 1) {
+          const no = this._nearestOwnedObjective(1, o.x, o.y) || this.getObjective("axis");
+          for (const e of list) e.spawnObjId = no ? no.id : null;
+          o = no;
+        }
+        for (const e of list) {
+          const idx = RQ.indexOf(e);
+          if (idx >= 0) RQ.splice(idx, 1);
+          if (this.axisAlive() + this.queuedAxisCount() > AXIS_TOTAL) continue;
+          this._doRespawn(e, o, null);
+        }
+        if (o) o.spawnCd = Math.max(o.spawnCd, SPAWN_QUEUE.hqInterval);
+        this.stats.bundleSpawns = (this.stats.bundleSpawns || 0) + 1;
+      }
     }
     for (const o of this.objectives) {
       if (o.spawnCd > 0) o.spawnCd = Math.max(0, o.spawnCd - dt);
@@ -704,6 +749,9 @@ export class Sim {
       u._tgt = tgt; u.targetId = tgt ? tgt.id : null;
       if (u.team === 0) this._decideAllyFsm(u, tgt);
       else this._decideEnemyFsm(u, tgt);
+      // M4-C 엄폐 숙임 자세 (20Hz 캐시 — 렌더링 전용)
+      const covState = u.fsm === "cover" || u.fsm === "defend" || u.fsm === "suppress" || u.fsm === "need_heal" || u.fsm === "idle";
+      u.crouch = !u.moving && covState && this._inCover(u);
     }
   }
 
@@ -925,17 +973,17 @@ export class Sim {
     else this._setFsm(u, "advance", "axis_patrol");
   }
 
-  _roadRoute(fromX, fromY, toX, toY) {
+  _roadRoute(fromX, fromY, toX, toY, ignoreSandbag = false) {
     const OFFROAD = 1.8;   // 들판 직선 주행은 도로보다 불리하게 (가능하면 도로를 따라 주행)
     const direct = hypot(toX - fromX, toY - fromY);
-    if (direct < 10 && this._segClear(fromX, fromY, toX, toY)) return [[toX, toY]];
+    if (direct < 10 && this._segClear(fromX, fromY, toX, toY, ignoreSandbag)) return [[toX, toY]];
     const N = ROAD.pts.length;
     const dist = new Array(N).fill(Infinity);
     const prev = new Array(N).fill(-1);
     const done = new Array(N).fill(false);
     for (let i = 0; i < N; i++) {
       const [px, py] = ROAD.pts[i];
-      if (this._segClear(fromX, fromY, px, py)) dist[i] = hypot(px - fromX, py - fromY) * OFFROAD;
+      if (this._segClear(fromX, fromY, px, py, ignoreSandbag)) dist[i] = hypot(px - fromX, py - fromY) * OFFROAD;
     }
     for (let it = 0; it < N; it++) {
       let u = -1, best = Infinity;
@@ -950,12 +998,12 @@ export class Sim {
     for (let j = 0; j < N; j++) {
       if (!Number.isFinite(dist[j])) continue;
       const [px, py] = ROAD.pts[j];
-      if (!this._segClear(px, py, toX, toY)) continue;
+      if (!this._segClear(px, py, toX, toY, ignoreSandbag)) continue;
       const c = dist[j] + hypot(toX - px, toY - py) * OFFROAD;
       if (c < bestCost) { bestCost = c; bestJ = j; }
     }
     if (bestJ < 0) {
-      if (this._segClear(fromX, fromY, toX, toY)) return [[toX, toY]];
+      if (this._segClear(fromX, fromY, toX, toY, ignoreSandbag)) return [[toX, toY]];
       return [[toX, toY]];
     }
     const chain = [];
@@ -969,16 +1017,21 @@ export class Sim {
   }
 
   _moveUnit(u, tx, ty, speed, dt) {
-    // M4-B: 스태미나 탈진 시 감속, 개인 상점 전투 군화(분대) 속도 증가
+    // M4-B: 스태미나 탈진 시 감속, 개인 상점 전투 군화(분대) 속도 증가 / M4-C: 전군 돌격 +25% (최대 3.5m/s)
     speed *= (u.exhausted ? EXHAUST_SPEED_MUL : 1) * (u.team === 0 && u.squad ? 1 + 0.08 * (this.upgrades.boots || 0) : 1);
+    if (u.team === 0 && (this.chargeT > 0 || this.surgeBuffT > 0)) speed *= CHARGE.speedMul;
+    if (speed > 3.5) speed = 3.5;
     const dx = tx - u.x, dy = ty - u.y;
     const d = hypot(dx, dy);
     if (d <= 0.12) { u.vx = 0; u.vy = 0; u.moving = false; return true; }
+    // M4-C 휘스커 우회 스티어링 (1.0m·1.8m 전방 좌우)
+    const dir = steerWhisker(this, u, dx / d, dy / d);
     const k = Math.min(1, dt * 7);
     const ease = Math.min(1, d / 0.5 + 0.22);
-    const desVx = (dx / d) * speed * ease, desVy = (dy / d) * speed * ease;
+    const desVx = dir[0] * speed * ease, desVy = dir[1] * speed * ease;
     u.vx += (desVx - u.vx) * k;
     u.vy += (desVy - u.vy) * k;
+    const px = u.x, py = u.y;
     const nx = u.x + u.vx * dt, ny = u.y + u.vy * dt;
     if (!this.blockedAt(nx, ny)) { u.x = nx; u.y = ny; }
     else if (!this.blockedAt(nx, u.y)) { u.x = nx; u.vy *= 0.4; }
@@ -989,16 +1042,26 @@ export class Sim {
       if (u.stuckT > 0.45) {
         u.stuckT = 0;
         // 옆으로 비켜서기
-        const px = -(dy / d), py = dx / d;
+        const px2 = -(dy / d), py2 = dx / d;
         const side = Math.random() < 0.5 ? 1 : -1;
-        const sx2 = u.x + px * side * 0.9, sy2 = u.y + py * side * 0.9;
+        const sx2 = u.x + px2 * side * 0.9, sy2 = u.y + py2 * side * 0.9;
         if (!this.blockedAt(sx2, sy2)) { u.x = sx2; u.y = sy2; }
       }
     }
     u.x = clamp(u.x, -WORLD_W / 2 + 0.6, WORLD_W / 2 - 0.6);
     u.y = clamp(u.y, -WORLD_H / 2 + 0.6, WORLD_H / 2 - 0.6);
-    u.walkPhase += dt * 3.1;
-    u.moving = true;
+    const moved = hypot(u.x - px, u.y - py);
+    const expect = speed * dt;
+    // M4-C: 벽에 막혀 실제 변위가 없으면 walkPhase 증가 정지 (제자리 걷기 완전 제거)
+    if (moved > Math.max(0.0008, expect * 0.15)) {
+      advanceWalk(u, dt, moved / Math.max(dt, 1e-4));
+      u.blockedWalk = false;
+      u.moving = true;
+    } else {
+      u.blockedWalk = true;
+      u.moving = moved > 0.0008;
+      if (!u.moving) { u.vx *= 0.5; u.vy *= 0.5; }
+    }
     if (hypot(tx - u.x, ty - u.y) <= 0.14) { u.vx = 0; u.vy = 0; u.moving = false; return true; }
     return false;
   }
@@ -1127,6 +1190,87 @@ export class Sim {
     this.stats.airstrikes++; this.stats.commands.airstrike++;
     this._sfx("airstrike", tx, ty);
     return { ok: true, x: tx, y: ty, cooldown: AIRSTRIKE.cd, warn: AIRSTRIKE.warn, cost: AIRSTRIKE.cost, cp: Math.floor(this.cp) };
+  }
+
+  // M4-C — 전군 돌격 (본진 30 CP · 쿨 25초 · 8초간 전 중대 88명 + 분대 +25% 속도 · 나팔/호루라기)
+  cmdCharge() {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (this.cooldown.charge > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.charge };
+    if (this.cp < CHARGE.cost) return { ok: false, reason: "no_cp", need: CHARGE.cost, cp: Math.floor(this.cp) };
+    this.cp -= CHARGE.cost; this.cpSpent += CHARGE.cost;
+    this.cooldown.charge = CHARGE.cd;
+    this.chargeT = Math.max(this.chargeT, CHARGE.buffS);
+    // 전 중대 목표 전방 재설정: 재집결 중이던 중대는 즉시 재출발
+    for (const c of this.companies) {
+      if (c.state === "REGROUP" && c.regroupT > 0) c.regroupT = 0;
+    }
+    this.stats.charges++;
+    this.stats.commands.charge++;
+    this.banners.push({ id: (this._bannerSeq = (this._bannerSeq || 0) + 1), text: "전군 돌격!", kind: "charge", t: this.time, life: 2.5 });
+    this._sfx("charge");
+    return { ok: true, cost: CHARGE.cost, cooldown: CHARGE.cd, buff: CHARGE.buffS, speedMul: CHARGE.speedMul, cp: Math.floor(this.cp) };
+  }
+
+  // M4-C — 연막탄 (본진 20 CP · 반경 6m · 8초 · 쿨 15초)
+  cmdSmoke(x, y) {
+    if (this.phase !== "play") return { ok: false, reason: "phase" };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: "bad_args" };
+    if (this.cooldown.smoke > 0) return { ok: false, reason: "cooldown", remain: this.cooldown.smoke };
+    if (this.cp < SMOKE.cost) return { ok: false, reason: "no_cp", need: SMOKE.cost, cp: Math.floor(this.cp) };
+    this.cp -= SMOKE.cost; this.cpSpent += SMOKE.cost;
+    const tx = clamp(x, -WORLD_W / 2 + 1, WORLD_W / 2 - 1);
+    const ty = clamp(y, -WORLD_H / 2 + 1, WORLD_H / 2 - 1);
+    this.spawnSmoke(tx, ty, SMOKE.radius, SMOKE.life, "player");
+    this.cooldown.smoke = SMOKE.cd;
+    this.stats.smokeCalls++;
+    this.stats.commands.smoke++;
+    return { ok: true, x: tx, y: ty, radius: SMOKE.radius, life: SMOKE.life, cooldown: SMOKE.cd, cost: SMOKE.cost, cp: Math.floor(this.cp) };
+  }
+
+  spawnSmoke(x, y, r, life, src) {
+    this.smokes.push({ x, y, r, life, t: 0, emitT: 0, src: src || "player" });
+    this.stats.smokeClouds++;
+    this._sfx("smoke", x, y);
+    // 초기 연기 덩어리 (즉시 보이도록)
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * r * 0.9;
+      this.particles.push(this.mkParticle({
+        kind: "smoke", x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr * 0.8, z: 0.1 + Math.random() * 1.0,
+        vx: (Math.random() - 0.5) * 0.25, vy: (Math.random() - 0.5) * 0.18, vz: 0.12 + Math.random() * 0.16,
+        s0: 1.1 + Math.random() * 0.7, s1: 1.9 + Math.random() * 0.9, color: [0.93, 0.94, 0.91], a0: 0.62, life: 1.6 + Math.random() * 1.6,
+      }));
+    }
+  }
+
+  _inSmoke(x, y) {
+    for (let i = 0; i < this.smokes.length; i++) {
+      const s = this.smokes[i];
+      const dx = x - s.x, dy = y - s.y;
+      if (dx * dx + dy * dy <= s.r * s.r) return true;
+    }
+    return false;
+  }
+
+  _updateSmokes(dt) {
+    const sm = this.smokes;
+    if (!sm.length) return;
+    for (let i = sm.length - 1; i >= 0; i--) {
+      const s = sm[i];
+      s.t += dt;
+      if (s.t >= s.life) { sm.splice(i, 1); continue; }
+      s.emitT -= dt;
+      if (s.emitT <= 0) {
+        s.emitT = 0.12;
+        for (let k = 0; k < 2; k++) {
+          const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * s.r * 0.85;
+          this.particles.push(this.mkParticle({
+            kind: "smoke", x: s.x + Math.cos(a) * rr, y: s.y + Math.sin(a) * rr * 0.8, z: 0.1 + Math.random() * 0.8,
+            vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.2, vz: 0.14 + Math.random() * 0.16,
+            s0: 1.05 + Math.random() * 0.7, s1: 1.8 + Math.random() * 0.9, color: [0.92, 0.93, 0.90], a0: 0.52, life: 1.3 + Math.random() * 1.2,
+          }));
+        }
+      }
+    }
   }
 
   // M4-B — 개인 상점 (개인 돈 $ 전용 · 6종 개인 물품)
@@ -1321,6 +1465,8 @@ export class Sim {
       case "flare": return this.cmdFlare(cmd.x, cmd.y);
       case "airstrike": return this.cmdAirstrike(cmd.x, cmd.y);
       case "buyItem": return this.cmdBuyItem(cmd.key);
+      case "charge": return this.cmdCharge();
+      case "smoke": return this.cmdSmoke(cmd.x, cmd.y);
       default: return { ok: false, reason: "unknown_cmd" };
     }
   }
@@ -1609,6 +1755,7 @@ export class Sim {
     const a = u.aimAngle + (Math.random() - 0.5) * 0.07;
     const mx = u.x + Math.sin(a) * 0.95, my = u.y - Math.cos(a) * 0.95;
     u.muzzleT = 0.09;
+    triggerRecoil(u);   // M4-C 사격 반동 0.08m · 0.09s
     this.stats.shots++;
     const ally = u.team === 0;
     if (u.kind === "mg") this._sfx("mg", mx, my);
@@ -1637,7 +1784,9 @@ export class Sim {
     const coverNow = this._inCover(tgt);
     const cf = coverNow ? (ally ? 0.60 : 0.80) : 1.0;
     const mf = (tgt.moving ? 0.8 : 1.0) * (u.moving ? 0.78 : 1.0);
-    const hitP = clamp(base * df * cf * mf, 0.03, 0.9);
+    let hitP = clamp(base * df * cf * mf, 0.03, 0.9);
+    // M4-C 연막: "밖→안" 사격만 명중 감쏠 50% (양성 영구 정지 방지 — 안→밖은 정상)
+    if (this.smokes.length && this._inSmoke(tgt.x, tgt.y) && !this._inSmoke(u.x, u.y)) hitP *= SMOKE.hitMul;
     if (Math.random() < hitP && tgt.alive) {
       // 엄폐 중이면 40% 확률로 근처 모래주머니에 막힌다(도탄 + 모래주머니 4~8 피해)
       const sb = coverNow ? this._nearbySandbag(tgt.x, tgt.y, 2.6, 2.2) : null;
@@ -1652,6 +1801,7 @@ export class Sim {
         tgt.hp -= dmg;
         tgt.hitT = 0.1;
         tgt.barT = Math.max(tgt.barT, 1.6);
+        applyKnockback(tgt, tgt.x - u.x, tgt.y - u.y);   // M4-C 피격 넉백 0.35m
         this.stats.hits++;
         for (let i = 0; i < 3; i++) {
           this.particles.push(this.mkParticle({
@@ -1660,7 +1810,7 @@ export class Sim {
             s0: 0.06, s1: 0.05, color: [0.32, 0.09, 0.08], a0: 0.85, life: 0.28,
           }));
         }
-        if (tgt.hp <= 0) this._kill(tgt);
+        if (tgt.hp <= 0) this._kill(tgt, u);
       }
     } else {
       this._impactAt(tx, ty, u);
@@ -1672,9 +1822,32 @@ export class Sim {
     }
   }
 
-  _kill(u) {
+  _unitLabel(u) {
+    if (u.team === 0) return u.kind === "mg" ? "아군 기관총수" : u.kind === "medic" ? "아군 의무병" : u.kind === "radio" ? "아군 무전병" : "아군 소총수";
+    return u.kind === "mg" ? "적 기관총수" : "적 소총수";
+  }
+
+  _kill(u, killer = null) {
     if (!u.alive) return;
     u.alive = false; u.hp = 0; u.deadAge = 0; u.moving = false; u.alpha = 1; u.vx = 0; u.vy = 0; u.barT = 0;
+    u.crouch = false; u.recoilT = 0; u.knockT = 0; u.knockVx = 0; u.knockVy = 0; u.blockedWalk = false;
+    u.deathDir = (u.id % 2 === 0) ? 1 : -1;
+    if (killer && killer.x !== undefined) {
+      const ang = Math.atan2(u.x - killer.x, -(u.y - killer.y));
+      u.deathDir = Math.sin(ang) >= 0 ? 1 : -1;
+    }
+    // M4-C 사망 먼지 파티클
+    for (let i = 0; i < 5; i++) {
+      this.particles.push(this.mkParticle({
+        kind: i < 3 ? "smoke" : "sand", x: u.x + (Math.random() - 0.5) * 0.5, y: u.y + (Math.random() - 0.5) * 0.3, z: 0.12 + Math.random() * 0.22,
+        vx: (Math.random() - 0.5) * 0.9, vy: (Math.random() - 0.5) * 0.5, vz: 0.25 + Math.random() * 0.5,
+        s0: 0.16, s1: 0.5, color: [0.62, 0.60, 0.52], a0: 0.32, life: 0.6 + Math.random() * 0.35,
+      }));
+    }
+    // M4-C 킬피드 (최근 16 유지 → UI 최대 5줄)
+    const killerLabel = killer ? this._unitLabel(killer) : "포격";
+    this.killFeed.push({ id: this.nextId++, t: this.time, text: `${killerLabel} → ${this._unitLabel(u)}`, killerTeam: killer ? killer.team : 2, victimTeam: u.team });
+    if (this.killFeed.length > 16) this.killFeed.shift();
     if (u.selected) u.selected = false;
     if (this.focusId === u.id) this.focusId = null;
     if (u.inJeep) u.inJeep = false;
@@ -1826,12 +1999,12 @@ export class Sim {
     if (u.flankT > 0) u.flankT = Math.max(0, u.flankT - dt);
     // 1) 플레이어 직접 이동 명령(최우선) / 아니면 FSM 기동(엄폐·우회·후퇴·진격·치료 접근)
     if (u.state === "move") {
-      const sp = u.kind === "mg" ? 2.05 : 2.45;
+      const sp = u.kind === "mg" ? 2.2 : MOTION.advanceSpeed;
       const arrived = this._moveUnit(u, u.orderX, u.orderY, sp, dt);
       if (arrived) { u.x = u.orderX; u.y = u.orderY; u.vx = 0; u.vy = 0; u.moving = false; u.state = "hold"; }
     } else if ((u.fsm === "retreat" || u.fsm === "cover" || u.fsm === "flank" || u.fsm === "advance" || u.fsm === "need_heal") && u.fsmX !== null && u.fsmX !== undefined) {
       const f = u.fsm;
-      const sp = f === "retreat" ? 2.9 : f === "flank" ? 2.65 : f === "advance" ? 2.45 : 2.3;
+      const sp = f === "retreat" ? 2.9 : f === "flank" ? 2.65 : f === "advance" ? MOTION.advanceSpeed : 2.3;
       const arrived = this._moveUnit(u, u.fsmX, u.fsmY, sp, dt);
       if (arrived) {
         u.vx = 0; u.vy = 0; u.moving = false;
@@ -1847,11 +2020,10 @@ export class Sim {
     if (hq.owner === 0 && u.hp < u.maxHp && hypot(u.x - hq.x, u.y - hq.y) <= hq.r) {
       u.hp = Math.min(u.maxHp, u.hp + HQ_HEAL_RATE * dt);
     }
-    // 3) 조준 대상 (20Hz AI 틱 캐시 — 해시 조회)
+    // 3) 조준 대상 (20Hz AI 틱 캐시 — 해시 조회) — M4-C: facing 은 motion.updateFacing 이 프레임마다 보간
     const tgt = this._targetObj(u);
     if (tgt) {
       u.aimAngle = Math.atan2(tgt.x - u.x, -(tgt.y - u.y));
-      u.facing = u.aimAngle;
     }
     // 4) 의무병: 사격 없음 — 부상 아군 6m 접근·자동 치유 +22HP/8s
     if (u.kind === "medic") {
@@ -1935,7 +2107,6 @@ export class Sim {
     const tgt = this._targetObj(u);
     if (tgt) {
       u.aimAngle = Math.atan2(tgt.x - u.x, -(tgt.y - u.y));
-      u.facing = u.aimAngle;
     }
     if (u.fsm === "retreat" && u.fsmX !== null) {
       const arrived = this._moveUnit(u, u.fsmX, u.fsmY, 2.4, dt);
@@ -1995,7 +2166,7 @@ export class Sim {
       else if (e > a && o.claim > -100) { o.claim = Math.max(-100, o.claim - dt * (6.0 + 2.5 * (e - a))); moving = -1; }
       o.owner = claimOwner(o.claim);
       if (o.captureFlash > 0) o.captureFlash = Math.max(0, o.captureFlash - dt);
-      if (o.owner !== prevOwner) this._onOwnerChange(o, prevOwner);
+      if (o.owner !== prevOwner) { this._onOwnerChange(o, prevOwner); this.director.onOwnerChange(o, prevOwner); }
       // 적 소유 거점을 잠식하기 시작하면 적이 지원/반격 웨이브를 보낸다
       if (moving > 0 && prevOwner === 1 && o.claim < 74 && this.time - o.lastReactT > 26) {
         o.lastReactT = this.time;
@@ -2017,9 +2188,7 @@ export class Sim {
         return;
       }
       if (this.phase === "play") {
-        const n = 4 + Math.min(3, this.stats.captures - 1);
-        // 가까운 적 소유 거점(사령부/다리 등)에서 지원 병력이 이동해 재점령 시도
-        this._scheduleAxisWave(o.id, 8, n, "retake");
+        // M4-C: 거점 점령 8초 뒤 8~10명 묶음 연속 반격은 Director 가 예약·집행 (기존 4~6명 트리클 폐기)
       }
     } else if (o.owner === 1) {
       this.stats.axisCaptures++;
@@ -2116,65 +2285,8 @@ export class Sim {
   // M4-B — 자율 AI 아군 대대(3개 중대) · NPC 자율 구축 · 조명탄/전수기 · 지프
   // ============================================================================
   _updateBattalionDirector(dt) {
-    this.bnAcc += dt;
-    if (this.bnAcc < 0.5) return;
-    const step = this.bnAcc;
-    this.bnAcc = 0;
-    for (const c of this.companies) {
-      const o = this.getObjective(c.objId);
-      if (!o) continue;
-      let aliveN = 0;
-      for (const m of c.members) if (m.alive && !m.inJeep) aliveN++;
-      if (aliveN === 0) continue;
-      // 중대가 거의 전멸하면 소유 거점으로 앵커 재집결
-      if (aliveN < 4) {
-        const own = this._nearestOwnedObjective(0, c.anchor.x, c.anchor.y) || this.objectives[0];
-        c.anchor.x = own.x + (own.x - c.anchor.x) * 0.02; c.anchor.y = own.y; c.route = null; c.routeGoal = null;
-      }
-      // 전선 접적: 앵커 14m 안에 적이 있으면 앵커 정지(전선 고정·교전)
-      let contact = 0;
-      for (const e of this.hash.query(c.anchor.x, c.anchor.y, 14, this._qbuf)) if (e.team === 1 && e.alive) contact++;
-      let goal;
-      if (o.owner === 0) {
-        goal = { x: o.x + Math.cos(c.holdAng) * o.r * 0.45, y: o.y + Math.sin(c.holdAng) * o.r * 0.45 };
-      } else {
-        const dx = c.anchor.x - o.x, dy = c.anchor.y - o.y, d = hypot(dx, dy) || 1;
-        goal = { x: o.x + (dx / d) * o.r * 0.72, y: o.y + (dy / d) * o.r * 0.72 };
-      }
-      const dGoal = hypot(goal.x - c.anchor.x, goal.y - c.anchor.y);
-      if (dGoal > 2.2 && !(o.owner !== 0 && contact > 0)) {
-        const gkey = c.objId + ":" + Math.round(goal.x) + ":" + Math.round(goal.y) + ":" + (o.owner === 0 ? "hold" : "atk");
-        if (!c.route || !c.route.length || c.routeGoal !== gkey) {
-          c.route = this._roadRoute(c.anchor.x, c.anchor.y, goal.x, goal.y);
-          c.routeGoal = gkey;
-        }
-        if (c.route && c.route.length) {
-          let [tx, ty] = c.route[0];
-          if (hypot(tx - c.anchor.x, ty - c.anchor.y) < 1.8) { c.route.shift(); if (c.route.length) [tx, ty] = c.route[0]; }
-          if (c.route.length) {
-            const ang = Math.atan2(ty - c.anchor.y, tx - c.anchor.x);
-            const sp = 2.1 * step;
-            const nx = c.anchor.x + Math.cos(ang) * sp, ny = c.anchor.y + Math.sin(ang) * sp;
-            if (!this.blockedAt(nx, ny)) { c.anchor.x = nx; c.anchor.y = ny; }
-          }
-        }
-      }
-      // 중대원 분산 대형 슬롯 (황금각) — 앵커 주변
-      for (let idx = 0; idx < c.members.length; idx++) {
-        const m = c.members[idx];
-        if (!m.alive || m.inJeep) continue;
-        const ang = idx * 2.399963 + c.seed;
-        const rad = 1.4 + 1.15 * Math.sqrt(idx);
-        let sx = c.anchor.x + Math.cos(ang) * rad, sy = c.anchor.y + Math.sin(ang) * rad * 0.82;
-        sx = clamp(sx, -WORLD_W / 2 + 1.2, WORLD_W / 2 - 1.2); sy = clamp(sy, -WORLD_H / 2 + 1.2, WORLD_H / 2 - 1.2);
-        if (this.blockedAt(sx, sy)) { const q = this._nearestFree(sx, sy, 3.0); if (q) { sx = q.x; sy = q.y; } }
-        const slotMoved = hypot(sx - m.orderX, sy - m.orderY) > 2.0;
-        if (m.state !== "move" || slotMoved) {
-          m.orderX = sx; m.orderY = sy;
-          if (hypot(sx - m.x, sy - m.y) > 1.5) { m.state = "move"; m.moving = true; m.stuckT = 0; }
-        }
-      }
-    }
+    // M4-C: 전선 디렉터가 중대 상태기계·60Hz 앵커·적 기동예비/공세·전선 전진도를 총괄한다
+    this.director.update(dt);
   }
 
   _rndRange(range) { return range[0] + Math.random() * (range[1] - range[0]); }
@@ -2619,14 +2731,17 @@ export class Sim {
       if (this.cp > 999) this.cp = 999;
       this.axisFund += AXIS_PASSIVE * dt;
       if (this.axisFund > 999) this.axisFund = 999;
+      if (this.chargeT > 0) this.chargeT = Math.max(0, this.chargeT - dt);
+      if (this.surgeBuffT > 0) this.surgeBuffT = Math.max(0, this.surgeBuffT - dt);
       // M4-A AI 20Hz 틱 (상태 전이·해시 타겟 조회) · 이동·렌더는 60Hz 프레임 dt 적분으로 보간
       this.aiAcc += dt;
       let nTicks = 0;
       while (this.aiAcc >= AI_TICK_DT && nTicks < 4) { this.aiAcc -= AI_TICK_DT; this._aiTick(); nTicks++; }
       if (nTicks === 4 && this.aiAcc > AI_TICK_DT) this.aiAcc = 0;
     }
-    // M4-B: 자율 대대 지휘 · NPC 자율 구축 · 조명탄·전수기·폭탄
+    // M4-B: 자율 대대 지휘 · NPC 자율 구축 · 조명탄·전수기·폭탄 / M4-C: 연막
     this._updateBattalionDirector(dt);
+    this._updateSmokes(dt);
     this._updateFlares(dt);
     this._updateAirstrikes(dt);
     this._updateBombs(dt);
@@ -2680,13 +2795,20 @@ export class Sim {
       if (u.barT > 0) u.barT = Math.max(0, u.barT - dt);
       if (!u.alive) {
         u.deadAge += dt;
-        u.alpha = u.deadAge > 14 ? Math.max(0, 1 - (u.deadAge - 14) / 4) : 1;
+        u.alpha = corpseAlpha(u.deadAge);   // M4-C: 쓰러짐 0.5s → 유지 3.5s → 4s 페이드
         continue;
       }
       if (u.team === 0) alive0++; else alive1++;
       if (this.phase !== "play") { u.moving = false; continue; }
       if (u.team === 0) this._updateAlly(u, dt, pxPerM);
       else this._updateEnemy(u, dt, pxPerM);
+      // M4-C 모션: 시선 보간·히스테리시스 · 반동/넉백 변위 · 엄폐 숙임 · 유닛 분리
+      if (!u.inJeep) {
+        const tgt = u._tgt && u._tgt.alive ? u._tgt : null;
+        updateFacing(u, dt, !!tgt && u.kind !== "medic");
+        updateExtras(this, u, dt);
+        separate(this, u, dt);
+      }
     }
 
     if (this.phase === "play") {
@@ -2800,6 +2922,11 @@ export class Sim {
       if (runT >= 0) m.push({ kind: "planeShadow", x: a.px, y: a.py, heading: Math.atan2(a.uy, a.ux), active: true });
     }
     for (const b of this.bombs) m.push({ kind: "bomb", x: b.x, y: b.y, z: 12 * Math.max(0, 1 - b.t / b.delay) });
+    // M4-C 연막 덩어리 마커 (반투명 연기 구름)
+    for (const s of this.smokes) {
+      const k = s.t < 0.4 ? s.t / 0.4 : s.t > s.life - 1.2 ? Math.max(0, (s.life - s.t) / 1.2) : 1;
+      m.push({ kind: "smoke", x: s.x, y: s.y, r: s.r, t: s.t, life: s.life, k });
+    }
     return m;
   }
 
@@ -2821,6 +2948,8 @@ export class Sim {
       cp: Math.floor(this.cp), cpRate: this.cpRate(), money: Math.floor(this.playerMoney), axisFund: Math.floor(this.axisFund),
       score: this.score, kills: this.kills,
       phase: this.phase, endless: this.endless,
+      frontline: this.director ? this.director.F : 0,
+      smokes: this.smokes.length, chargeT: this.chargeT, surgeBuffT: this.surgeBuffT,
       respawnAlly: rqA, respawnAxis: rqE, respawnQueue: this.respawnQueue.length,
     };
   }

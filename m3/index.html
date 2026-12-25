@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b0d0f">
-<title>붉은 전선 M4-B · 100 대 100 대형 전장 (160m · 5거점 · v14-B3 이식)</title>
+<title>붉은 전선 M4-C · 전선 디렉터 · 병정 모션 (160m · 5거점 · 100 대 100)</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -68,6 +68,39 @@
   #respawnLine { margin-top: 3px; font-size: 9px; font-weight: 800; color: #ffd98a; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #staminaLine { margin-top: 2px; font-size: 9px; font-weight: 800; color: #b9d7e8; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #staminaLine.exhausted { color: #ff9a6a; }
+  /* ---------- M4-C 전선 게이지 (Frontline Push Bar) ---------- */
+  #frontBar { margin-top: 3px; display: flex; align-items: center; gap: 4px; max-width: 252px; height: 12px; }
+  #frontBar .fl { flex: 0 0 auto; font-size: 8px; font-weight: 800; color: #cfc8b3; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000; }
+  #frontTrack { position: relative; flex: 1 1 auto; height: 7px; border-radius: 4px; background: rgba(10, 12, 11, 0.78); border: 1px solid rgba(201, 194, 174, 0.36); overflow: hidden; }
+  #frontMid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.42); }
+  #frontFill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0%; background: #c9c3b4; border-radius: 3px; transition: width 0.18s linear, left 0.18s linear; }
+  #frontPct { flex: 0 0 auto; min-width: 30px; text-align: right; font: 800 8.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e6dcc2; text-shadow: 0 1px 2px #000; }
+  #frontBar.push #frontFill { background: linear-gradient(90deg, #6fae4a, #a8d07a); animation: frontPulse 0.7s ease-in-out infinite; }
+  #frontBar.push #frontPct { color: #b7e08c; }
+  #frontBar.lose #frontFill { background: linear-gradient(270deg, #b8473a, #e0705a); animation: frontBlink 0.5s steps(2, start) infinite; }
+  #frontBar.lose #frontPct { color: #ff9b86; }
+  @keyframes frontPulse { 0%, 100% { box-shadow: 0 0 2px rgba(168, 208, 122, 0.35); filter: brightness(1); } 50% { box-shadow: 0 0 8px rgba(168, 208, 122, 0.95); filter: brightness(1.3); } }
+  @keyframes frontBlink { 0% { opacity: 1; } 100% { opacity: 0.35; } }
+  /* ---------- M4-C 킬피드 (최대 5줄) · 돌파/반격 배너 (2.5초) ---------- */
+  #killFeed { position: fixed; left: 8px; top: calc(206px + var(--safe-t)); z-index: 4; pointer-events: none; display: flex; flex-direction: column; gap: 1px; max-width: 196px; }
+  .kf-line { font-size: 8.5px; font-weight: 800; letter-spacing: -0.02em; color: #efe8d6; text-shadow: 0 1px 2px #000, 0 0 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.95; }
+  .kf-line.ally { color: #d6efb0; }
+  .kf-line.axis { color: #ffb4a4; }
+  .kf-line.fade { opacity: 0.3; }
+  #banner { position: fixed; left: 0; right: 0; top: calc(150px + var(--safe-t)); z-index: 6; display: flex; justify-content: center; pointer-events: none; opacity: 0; transition: opacity 0.18s; }
+  #banner.show { opacity: 1; }
+  #banner[hidden] { display: none; }
+  #banner span {
+    display: inline-block; padding: 5px 14px; border-radius: 5px; font-size: 14px; font-weight: 900; letter-spacing: -0.01em;
+    color: #fff3d6; background: rgba(20, 14, 10, 0.82); border: 1px solid rgba(240, 200, 130, 0.72);
+    text-shadow: 0 1px 3px #000; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.55); animation: bannerIn 0.18s ease-out;
+  }
+  #banner.kind-capture span { border-color: rgba(168, 208, 122, 0.9); color: #e7f6c8; }
+  #banner.kind-axis span { border-color: rgba(224, 112, 90, 0.95); color: #ffd0c4; background: rgba(38, 12, 8, 0.85); }
+  #banner.kind-surge span { border-color: rgba(255, 205, 90, 0.95); color: #fff0b8; background: rgba(44, 30, 6, 0.86); }
+  @keyframes bannerIn { from { transform: translateY(-4px) scale(0.96); } to { transform: none; } }
+  #btnCharge.cooling, #btnSmoke.cooling { opacity: 0.5; }
+  #btnCharge.armed, #btnSmoke.armed { background: linear-gradient(#7c4a1e, #4a2a12); border-color: #e8a04e; color: #fff0d2; }
   #respawnTags { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
   .rtag {
     position: absolute; transform: translate(-50%, -100%); padding: 1px 4px; border-radius: 4px;
@@ -267,11 +300,12 @@
 
 <div id="topbar">
   <div id="leftCol">
-    <div id="titleRow"><div id="title">붉은 전선 <span>M4-B · 100 대 100</span></div></div>
+    <div id="titleRow"><div id="title">붉은 전선 <span>M4-C · 100 대 100</span></div></div>
     <div id="badge" title="M2.5 AI 실사 스프라이트 그대로 재사용 · Blender 최종 교체 전">AI 실사 스프라이트 · Blender 최종 교체 전</div>
     <div id="gameLine">🏛 CP 60 · 👛 $200 · 분대 12/12</div>
     <div id="respawnLine">아군 100 · 적 100 · 새 병사 2 CP</div>
     <div id="staminaLine">스태미나 100% · 리스폰 0</div>
+    <div id="frontBar" aria-label="전선 전진도"><span class="fl">전선</span><div id="frontTrack"><i id="frontMid"></i><s id="frontFill"></s></div><span id="frontPct">-36%</span></div>
     <div id="objChips"></div>
     <div id="perfRow">FPS -- · zoom 1.60×</div>
   </div>
@@ -295,6 +329,8 @@
 </div>
 
 <div id="aimBanner"></div>
+<div id="banner" hidden><span id="bannerText"></span></div>
+<div id="killFeed" aria-live="off"></div>
 <div id="respawnTags" aria-hidden="true"></div>
 
 <div id="jeepBar" hidden>
@@ -311,11 +347,13 @@
     <button type="button" id="btnFlare">조명탄 20s</button>
     <button type="button" id="btnAirstrike">전투기 35s</button>
     <button type="button" id="btnMedic">응급치료</button>
+    <button type="button" id="btnCharge">전군 돌격</button>
   </div>
   <div id="row2">
     <button type="button" id="btnReinforce">증원·건설</button>
     <button type="button" id="btnShop">상점</button>
     <button type="button" id="btnJeep">지프</button>
+    <button type="button" id="btnSmoke">연막탄</button>
   </div>
   <div id="hint">땅 탭: 분대 이동 · 적 탭: 집중 사격 · 두 손가락: 확대/축소 · 드래그: 이동 · 미니맵: 점프</div>
 </div>

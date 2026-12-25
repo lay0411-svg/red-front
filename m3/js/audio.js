@@ -15,6 +15,7 @@ export const LIMITER = { threshold: -18, knee: 12, ratio: 12, attack: 0.003, rel
 export const SOUND_KINDS = [
   "rifle", "kar98", "mg", "grenade", "mortarWhistle", "mortarBoom",
   "jeep", "rain", "wind", "capture", "reinforce", "ricochet", "thud", "flare", "airstrike",
+  "charge", "smoke",
 ];
 export const SAMPLE_FILES = [
   "gun_rifle_1", "gun_rifle_2", "gun_sniper_1", "gun_mg_1", "gun_mg_2",
@@ -33,9 +34,9 @@ const SAMPLE_MAP = {
 const CATEGORY = {
   rifle: "gun", kar98: "gun", mg: "mg", grenade: "explosion", mortarBoom: "explosion", mortarWhistle: "explosion",
   airstrike: "explosion",
-  ricochet: "sfx", thud: "sfx", capture: "sfx", reinforce: "sfx", flare: "sfx",
+  ricochet: "sfx", thud: "sfx", capture: "sfx", reinforce: "sfx", flare: "sfx", charge: "sfx", smoke: "sfx",
 };
-const NO_DIST = new Set(["capture", "reinforce"]);
+const NO_DIST = new Set(["capture", "reinforce", "charge"]);
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -277,6 +278,22 @@ export class AudioEngine {
         this._toneLayer(out, t, "sawtooth", 95, 45, 1.3, 0.45, 0.2, 1.2);
         this._toneLayer(out, t + 0.1, "sine", 60, 34, 0.4, 0.35, 0.05, 0.35);
         dur = 1.55; break;
+      case "charge": // M4-C 전군 돌격: 나팔 3음(G4-C5-E5) + 호루라기 트릴
+        main = this._toneLayer(out, t, "sawtooth", 392, 392, 0.16, 0.2, 0.02, 0.15);
+        this._toneLayer(out, t, "triangle", 392, 392, 0.16, 0.24, 0.012, 0.15);
+        this._toneLayer(out, t + 0.17, "sawtooth", 523.25, 523.25, 0.16, 0.22, 0.015, 0.15);
+        this._toneLayer(out, t + 0.17, "triangle", 523.25, 523.25, 0.16, 0.26, 0.012, 0.15);
+        this._toneLayer(out, t + 0.34, "sawtooth", 659.25, 659.25, 0.34, 0.24, 0.015, 0.32);
+        this._toneLayer(out, t + 0.34, "triangle", 659.25, 659.25, 0.34, 0.28, 0.01, 0.32);
+        this._toneLayer(out, t + 0.42, "sine", 2350, 2600, 0.16, 0.09, 0.01, 0.13);
+        this._toneLayer(out, t + 0.56, "sine", 2500, 2200, 0.14, 0.07, 0.01, 0.12);
+        this._noiseLayer(out, t, 0.6, "bandpass", 1200, 1.2, 0.12, 0.02, 0.55);
+        dur = 0.75; break;
+      case "smoke": // M4-C 연막탄: 쉬이익 — 고역 노이즈 하강 + 둔탁한 팝
+        main = this._noiseLayer(out, t, 1.15, "bandpass", 3600, 0.9, 0.5, 0.02, 1.05, 1400);
+        this._noiseLayer(out, t, 0.9, "highpass", 2000, 0.6, 0.2, 0.05, 0.8);
+        this._toneLayer(out, t, "sine", 150, 70, 0.1, 0.28, 0.004, 0.09);
+        dur = 1.2; break;
       default:
         main = this._noiseLayer(out, t, 0.15, "bandpass", 1200, 0.8, 0.4, 0.002, 0.14);
     }

@@ -12,6 +12,7 @@
 
 import { dir8FromAngle, dir16FromAngle } from "./atlas.js";
 import { WORLD_W, WORLD_H, SIN50, COS50 } from "./config.js";
+import { MOTION } from "./m4c_motion.js";
 export { WORLD_W, WORLD_H, SIN50, COS50 };
 
 // 날씨 프리셋 (M2.5 그대로)
@@ -488,6 +489,18 @@ export class Renderer {
     this._v8(x1, y1, u1, v1, r, g, b, a);
     this._v8(x0, y1, u0, v1, r, g, b, a);
   }
+  // M4-C 회전 쿼드 (발 위치 기준 앵커, 사망 쓰러짐 회전용)
+  _quad8Rot(cx, cy, w, h, rot, u0, v0, u1, v1, r, g, b, a) {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const pt = (lx, ly) => [cx + lx * c - ly * s, cy + lx * s + ly * c];
+    const TL = pt(-w / 2, -h), TR = pt(w / 2, -h), BR = pt(w / 2, 0), BL = pt(-w / 2, 0);
+    this._v8(TL[0], TL[1], u0, v0, r, g, b, a);
+    this._v8(TR[0], TR[1], u1, v0, r, g, b, a);
+    this._v8(BR[0], BR[1], u1, v1, r, g, b, a);
+    this._v8(TL[0], TL[1], u0, v0, r, g, b, a);
+    this._v8(BR[0], BR[1], u1, v1, r, g, b, a);
+    this._v8(BL[0], BL[1], u0, v1, r, g, b, a);
+  }
   _uploadDraw8(prog, tex, count) {
     const gl = this.gl;
     gl.useProgram(prog);
@@ -852,6 +865,12 @@ export class Renderer {
         soft(m.x + 0.7, m.y + 0.4, 3.4, 0, [0.02, 0.02, 0.02], 0.42);
       } else if (m.kind === "bomb") {
         soft(m.x, m.y, 0.13, m.z || 6, [0.10, 0.10, 0.09], 0.95);
+      } else if (m.kind === "smoke") {
+        // M4-C 연막: 반투명 회백색 구름 (반경 6m)
+        const k = m.k || 1;
+        soft(m.x - m.r * 0.28, m.y - m.r * 0.15, m.r * 0.84, 0.9, [0.93, 0.94, 0.91], 0.68 * k);
+        soft(m.x + m.r * 0.3, m.y + m.r * 0.12, m.r * 0.80, 1.3, [0.88, 0.90, 0.87], 0.64 * k);
+        soft(m.x, m.y, m.r * 1.06, 0.5, [0.82, 0.84, 0.82], 0.50 * k);
       }
     }
     gl.useProgram(this.p.soft);
@@ -1030,31 +1049,52 @@ export class Renderer {
         if (!role) continue;
         let [sx, sy] = w2s(u.x, u.y, 0);
         let sc = u.scale || 1;
-        if (u.moving && !u.dead) {
-          const ph = u.walkPhase * 5.2;
-          sx += Math.sin(ph) * 0.9; sy -= Math.abs(Math.sin(ph)) * 1.15;
+        const TAU = Math.PI * 2;
+        if (!u.dead) {
+          if (u.moving) {
+            // M4-C 보행 바운스 0.07m · 2.4Hz(속도 비례, walkPhase 사이클과 위상 통일) + 좌우 롤
+            const ph = (u.walkPhase || 0) * TAU;
+            sy -= (0.5 - 0.5 * Math.cos(ph)) * MOTION.bounceAmp * cam.S * COS50;
+            const sway = Math.sin(ph * 0.5) * MOTION.swayAmp * cam.S;
+            sx += Math.cos(u.facing || 0) * sway; sy += Math.sin(u.facing || 0) * sway * SIN50;
+          }
+          if (u.recoilT > 0) {
+            // 사격 반동 0.08m · 0.09s 후방 킥
+            const k = Math.min(1, u.recoilT / MOTION.recoilTime) * MOTION.recoilDist;
+            sx += -Math.sin(u.facing || 0) * k * cam.S; sy += Math.cos(u.facing || 0) * k * cam.S * SIN50;
+          }
+          if (u.hitT > 0) sc *= 1 + 0.035 * Math.min(1, u.hitT / 0.1);
         }
-        if (u.hitT > 0 && !u.dead) sc *= 1 + 0.035 * Math.min(1, u.hitT / 0.1);
         const heightPx = (cell / this.cellBodyPx) * (role.heightM || 1.75) * cam.S * COS50 * sc;
-        const x0 = sx - heightPx * this.anchor.x / cell;
-        const y0 = sy - heightPx * this.anchor.y / cell;
-        const x1 = x0 + heightPx, y1 = y0 + heightPx;
         const tint = u.tint || [1, 1, 1];
         const flash = u.hitT > 0 && !u.dead ? Math.min(1, u.hitT / 0.1) * 0.5 : 0;
         const dk = u.dead ? 0.72 : 1.0;
         const r = Math.min(1.2, tint[0] * env[0] * dk + flash), g = Math.min(1.2, tint[1] * env[1] * dk + flash * 0.9), b = Math.min(1.2, tint[2] * env[2] * dk + flash * 0.75);
         const alpha = u.alpha === undefined ? 1 : u.alpha;
         if (alpha <= 0.01) continue;
-        const d8 = dir8FromAngle(u.facing);
+        const d8 = (u.dir8 !== undefined && u.dir8 !== null) ? u.dir8 : dir8FromAngle(u.facing);
         let fi;
         if (u.dead) fi = frames.indexOf("dead");
         else if (u.muzzleT > 0) fi = frames.indexOf("fire");
-        else if (u.moving) fi = frames.indexOf("walkA") + (Math.floor(u.walkPhase) % 2);
+        else if (u.moving) fi = frames.indexOf("walkA") + (((Math.floor((u.walkPhase || 0) * 2) % 2) + 2) % 2);
         else fi = frames.indexOf("idle");
         if (fi < 0) fi = 0;
         const rowIdx = role.row * role.rows + fi;
         const u0 = (d8 * cell) / sz[0], v0 = (rowIdx * cell) / sz[1];
-        this._quad8(x0, y0, x1, y1, u0, v0, u0 + cell / sz[0], v0 + cell / sz[1], r, g, b, alpha);
+        const u1 = u0 + cell / sz[0], v1 = v0 + cell / sz[1];
+        if (u.dead) {
+          // M4-C 사망: 0.5초 회전 쓰러짐 → 쓰러진 자세로 4초 페이드
+          const t = Math.min(1, (u.deadAge || 0) / MOTION.deathFallTime);
+          const e = t * t * (3 - 2 * t);
+          const rot = e * (Math.PI / 2) * (u.deathDir || 1);
+          this._quad8Rot(sx, sy, heightPx, heightPx, rot, u0, v0, u1, v1, r, g, b, alpha);
+        } else {
+          const x0 = sx - heightPx * this.anchor.x / cell;
+          const y1 = sy + heightPx * (1 - this.anchor.y / cell);
+          let y0 = y1 - heightPx;
+          if (u.crouch) y0 = y1 - heightPx * MOTION.coverScaleY;   // 엄폐 숙임 Y 0.92 압축 (발 위치 고정)
+          this._quad8(x0, y0, x0 + heightPx, y1, u0, v0, u1, v1, r, g, b, alpha);
+        }
       }
       if (this.n8 > 0) {
         gl.useProgram(this.p.sprite);
