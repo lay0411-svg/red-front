@@ -800,6 +800,22 @@ export class Renderer {
         const t = 1 - m.ttl / m.life;
         const col = [0.85, 0.94, 0.82];
         ring(m.x, m.y, m.r * (0.35 + 0.9 * t), 2.2, col, 0.42 * (1 - t), 0);
+      } else if (m.kind === "impact") {
+        // M4-A 평지 탄착: 바닥 순간 충격파 링 + 흙먼지 확산
+        const t = 1 - Math.max(0, m.ttl) / m.life;
+        const r = m.r0 + (m.r1 - m.r0) * t;
+        soft(m.x, m.y, r * 1.05, 0, [0.62, 0.54, 0.40], 0.28 * (1 - t));
+        ring(m.x, m.y, r, 2.3, [0.88, 0.80, 0.64], 0.88 * (1 - t), 0);
+      } else if (m.kind === "splash") {
+        // M4-A 강물 탄착: 흰/연청색 동심원 파문
+        const t = 1 - Math.max(0, m.ttl) / m.life;
+        const r = m.r0 + (m.r1 - m.r0) * t;
+        soft(m.x, m.y, m.r1 * 0.9, 0, [0.55, 0.72, 0.86], 0.24 * (1 - t));
+        ring(m.x, m.y, r, 2.5, [0.86, 0.93, 0.99], 0.92 * (1 - t), 0);
+        ring(m.x, m.y, r * 0.55, 1.8, [0.86, 0.93, 0.99], 0.68 * (1 - t), 0);
+      } else if (m.kind === "respawn") {
+        // M4-A 거점 위 리스폰 대기열 카운트다운 링
+        ring(m.x, m.y, m.r, 2.2, [1.0, 0.86, 0.50], 0.55 + 0.25 * Math.sin((this.time || 0) * 6.0), 0);
       }
     }
     gl.useProgram(this.p.soft);
@@ -923,6 +939,16 @@ export class Renderer {
       items.push({ type: "rect", x0: sx - R - len, y0: sy - th / 2, x1: sx - R, y1: sy + th / 2, col, a: 0.92 });
       items.push({ type: "rect", x0: sx + R, y0: sy - th / 2, x1: sx + R + len, y1: sy + th / 2, col, a: 0.92 });
     }
+    // M4-A 모래주머니 피격 시 작은 내구도(HP) 바
+    for (const p of (frame.props || [])) {
+      if (p.key !== "sandbag" || !(p.barT > 0)) continue;
+      const [sx, sy] = w2s(p.x, p.y, 1.15);
+      const w = 20, h = 2.8;
+      items.push({
+        type: "bar", x0: Math.round(sx - w / 2), y0: Math.round(sy - 6), w, h,
+        frac: Math.max(0, Math.min(1, p.hpFrac === undefined ? 1 : p.hpFrac)), team: 2, a: Math.min(1, p.barT / 0.25),
+      });
+    }
     if (!items.length) return;
     const gl = this.gl;
     gl.enable(gl.BLEND);
@@ -933,7 +959,7 @@ export class Renderer {
     for (const it of items) {
       if (it.type === "bar") {
         this._quad8(it.x0 - 1, it.y0 - 1, it.x0 + it.w + 1, it.y0 + it.h + 1, 0, 0, 1, 1, 0.03, 0.035, 0.03, 0.62 * it.a);
-        const fc = it.team === 0 ? [0.68, 0.76, 0.46] : [0.78, 0.36, 0.28];
+        const fc = it.team === 0 ? [0.68, 0.76, 0.46] : it.team === 1 ? [0.78, 0.36, 0.28] : [0.88, 0.76, 0.46];
         const fw = Math.max(0.5, (it.w - 2) * it.frac);
         this._quad8(it.x0, it.y0, it.x0 + fw, it.y0 + it.h, 0, 0, 1, 1, fc[0], fc[1], fc[2], 0.92 * it.a);
       } else {

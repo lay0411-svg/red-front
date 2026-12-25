@@ -92,14 +92,31 @@ export const ALLY_SLOTS = [
 // 윌리스 지프 시작 위치 (본진 안뜰 남쪽 · 북쪽을 향해 정차)
 export const JEEP_START = { x: 1.2, y: 42.6, heading: -Math.PI / 2 };
 
-// 증원 · 건설 비용 (CP)
+// 증원 · 건설 비용 (CP) — M4-A: 사용자 확정 "새로운 병사는 본진 금액 소요 됨 2원"
+//   · 새 병사(소총수·기관총수·의무병·무전병) 전 병종 2 CP 통일 · 모래주머니 15 CP (회의 40% 인하안)
 export const REINFORCE = {
-  rifle:   { key: "rifle",   label: "소총수",     cost: 30, role: "allied_rifle", kind: "rifle", hp: 100 },
-  mg:      { key: "mg",      label: "기관총수",   cost: 50, role: "allied_mg",    kind: "mg",    hp: 115 },
-  medic:   { key: "medic",   label: "의무병",     cost: 45, role: "allied_medic", kind: "medic", hp: 100 },
-  radio:   { key: "radio",   label: "무전병",     cost: 60, role: "allied_radio", kind: "radio", hp: 100 },
-  sandbag: { key: "sandbag", label: "모래주머니", cost: 25, kind: "sandbag" },
+  rifle:   { key: "rifle",   label: "소총수",     cost: 2,  role: "allied_rifle", kind: "rifle", hp: 100 },
+  mg:      { key: "mg",      label: "기관총수",   cost: 2,  role: "allied_mg",    kind: "mg",    hp: 115 },
+  medic:   { key: "medic",   label: "의무병",     cost: 2,  role: "allied_medic", kind: "medic", hp: 100 },
+  radio:   { key: "radio",   label: "무전병",     cost: 2,  role: "allied_radio", kind: "radio", hp: 100 },
+  sandbag: { key: "sandbag", label: "모래주머니", cost: 15, kind: "sandbag" },
 };
+
+// M4-A 리스폰 큐 (양군 동일 공정) — 전사 시 병종별 리스폰 대기(초)
+export const RESPAWN_DELAY = { rifle: 8, mg: 12, medic: 14, radio: 14 };
+// 스폰 큐: 본진 2자리 · 3초 간격 / 점령 거점 1자리 · 6초 간격
+export const SPAWN_QUEUE = { hqSlots: 2, hqInterval: 3, objSlots: 1, objInterval: 6 };
+// M4-A 모래주머니 내구도(HP) — 총탄 도탄·명중 4~8 · 수류탄·박격포 35~60
+//   근처(가로 2.6 × 세로 2.2m) 아군·적군 모두 엄폐 피해 경감(유지)
+export const SANDBAG_HP = 120;
+export const SANDBAG_SMALL_DMG = [4, 8];
+export const SANDBAG_BLAST_DMG = [35, 60];
+// M4-A 8m 공간 해시 그리드 (M4-B 100v100 코어 인터페이스 동결)
+export const HASH_CELL = 8;
+export const HASH_MAX_RANGE = 22;
+// M4-A 병사 AI 8상태 FSM
+export const FSM_STATES = ["idle", "advance", "cover", "flank", "suppress", "retreat", "need_heal", "defend"];
+export const AI_TICK_HZ = 20;
 export const SQUAD_MAX = 12;
 export const SANDBAG_MAX = 14;
 export const CP_START = 60;

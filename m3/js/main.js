@@ -10,8 +10,9 @@
 
 import { loadAtlas, loadImage } from "./atlas.js";
 import { Renderer, WEATHER, SIN50, COS50, WORLD_W, WORLD_H } from "./renderer.js";
-import { Sim } from "./sim.js";
+import { Sim, RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ } from "./sim.js";
 import { OBJECTIVES, SQUAD_MAX, SANDBAG_MAX, CP_START, REINFORCE } from "./config.js";
+import { audio, AUDIO_CAPS, AUDIO_MIN_GAP_MS, AUDIO_RANGE_M, SOUND_KINDS } from "./audio.js";
 import { Fallback2D } from "./fallback2d.js";
 
 const canvas = document.getElementById("gl");
@@ -20,8 +21,11 @@ const el = {
   badge: $("badge"),
   perf: $("perfRow"),
   gameLine: $("gameLine"),
+  respawnLine: $("respawnLine"),
+  respawnTags: $("respawnTags"),
+  btnMute: $("btnMute"),
   objChips: $("objChips"),
-  weatherBtns: [...document.querySelectorAll("#weatherRow button")],
+  weatherBtns: [...document.querySelectorAll("#weatherRow button[data-w]")],
   zoomBtns: [...document.querySelectorAll("#zoomRow button")],
   minimap: $("minimap"),
   miniExpand: $("miniExpand"),
@@ -40,6 +44,7 @@ const el = {
   btnJeepExit: $("btnJeepExit"),
   drawer: $("drawer"),
   drawerCP: $("drawerCP"),
+  drawerNewCost: $("drawerNewCost"),
   drawerClose: $("drawerClose"),
   drawerCards: [...document.querySelectorAll("#drawerGrid button")],
   overlay: $("overlay"),
@@ -288,6 +293,18 @@ function update(dt) {
 
   const wf = mixWeather();
   if (renderer && renderer._updateRain) renderer._updateRain(dt, wf.rainAmt);
+  // M4-A 사운드: sim 이벤트 큐 소비 + 리스너(카메라 중심)·날씨·지프 엔진 루프 갱신
+  drainSfx();
+  audio.setListener(state.camX, state.camY);
+  audio.setWeather(state.weather, wf.rainAmt, wf.nightAmt);
+  audio.setEngine(sim.jeep.speed, sim.jeep.moving);
+  audio.frame();
+}
+
+function drainSfx() {
+  if (!sim.sfx.length) return;
+  const evs = sim.sfx.splice(0);
+  for (const ev of evs) audio.play(ev.kind, ev.x, ev.y, ev.vol !== undefined ? { vol: ev.vol } : undefined);
 }
 
 function buildFrame(dt) {
@@ -298,7 +315,16 @@ function buildFrame(dt) {
     heading: sim.jeep.heading,
     xScale: 0.95, tint: [1, 1, 1],
   }];
-  for (const s of sim.sandbags) props.push({ key: "sandbag", x: s.x, y: s.y, worldW: 1.9 });
+  for (const s of sim.sandbags) {
+    const k = s.maxHp > 0 ? Math.max(0, Math.min(1, s.hp / s.maxHp)) : 1;
+    const hitK = s.hitT > 0 ? s.hitT / 0.12 : 0;
+    props.push({
+      key: "sandbag", x: s.x + (hitK ? (Math.random() - 0.5) * 0.14 : 0), y: s.y,
+      worldW: 1.9 * (1 - 0.07 * (1 - k)),
+      tint: [0.50 + 0.50 * k, 0.50 + 0.50 * k, 0.48 + 0.52 * k],
+      hpFrac: k, barT: s.barT || 0,
+    });
+  }
   return {
     time: state.time,
     dt,
@@ -351,6 +377,17 @@ function updateHud(now) {
   const c = sim.counts();
   el.gameLine.textContent = `CP ${c.cp} · 분대 ${c.alliesAlive}/${SQUAD_MAX} · 거점 ${c.ownedAlly}/5 · 처치 ${c.kills} · 점수 ${c.score}`;
 
+  // M4-A HUD: 새 병사 2 CP · 리스폰 대기열 + 최근접 카운트다운
+  let qAlly = 0, qMin = 99;
+  for (const e of sim.respawnQueue) {
+    if (e.team !== 0) continue;
+    qAlly++;
+    const t = e.ready ? 0 : e.t;
+    if (t < qMin) qMin = t;
+  }
+  el.respawnLine.textContent = `새 병사 2 CP` + (qAlly ? ` · 리스폰 대기 ${qAlly} · ${qMin.toFixed(1)}s` : ` · 리스폰 0`);
+  updateRespawnTags();
+
   // 거점 칩 5개
   let html = "";
   for (const o of sim.objectives) {
@@ -398,10 +435,30 @@ function updateActionButtons() {
   }
 }
 
+let lastTagsHtml = "";
+function updateRespawnTags() {
+  let html = "";
+  for (const o of sim.objectives) {
+    let cnt = 0, minT = 99;
+    for (const e of sim.respawnQueue) {
+      if (e.spawnObjId !== o.id || e.team !== o.owner) continue;
+      cnt++;
+      const t = e.ready ? 0 : e.t;
+      if (t < minT) minT = t;
+    }
+    if (!cnt) continue;
+    const p = worldToScreen(o.x, o.y);
+    const top = clamp(p.y - (o.r * state.pxPerM * SIN50) - 10, 172, 760);
+    const left = clamp(p.x, 36, 354);
+    html += `<span class="rtag ${o.owner === 0 ? "ally" : "axis"}" style="left:${left.toFixed(0)}px;top:${top.toFixed(0)}px">↻${cnt} · ${minT.toFixed(1)}s</span>`;
+  }
+  if (html !== lastTagsHtml) { el.respawnTags.innerHTML = html; lastTagsHtml = html; }
+}
+
 function updateDrawerState() {
   if (!state.drawerOpen) return;
   el.drawerCP.textContent = `CP ${Math.floor(sim.cp)}`;
-  const alive = sim.alliesAlive();
+  const alive = sim.alliesAlive() + sim.queuedAllyCount();
   for (const b of el.drawerCards) {
     const k = b.dataset.k;
     const def = REINFORCE[k];
@@ -525,15 +582,15 @@ function chooseReinforce(k) {
   if (sim.cp < def.cost) { flashHint(`CP 부족 (${def.cost} 필요 · 보유 ${Math.floor(sim.cp)})`); return; }
   if (k === "sandbag") {
     if (sim.sandbags.length >= SANDBAG_MAX) { flashHint(`모래주머니 최대 ${SANDBAG_MAX}개`); return; }
-  } else if (sim.alliesAlive() >= SQUAD_MAX) {
-    flashHint(`분대 최대 ${SQUAD_MAX}명`); return;
+  } else if (sim.alliesAlive() + sim.queuedAllyCount() >= SQUAD_MAX) {
+    flashHint(`분대 최대 ${SQUAD_MAX}명 (대기열 포함)`); return;
   }
   closeDrawer();
   clearAim();
   state.aim = "reinforce";
   state.reinforceKind = k;
-  if (k === "sandbag") setAimBanner("모래주머니 — 설치할 위치를 탭 (아군 거점 안 또는 아군 주변 16m · 25 CP)");
-  else setAimBanner(`${def.label} — 배치할 위치를 탭 (아군 소유 거점 반경 안 · ${def.cost} CP · 최대 ${SQUAD_MAX}명)`);
+  if (k === "sandbag") setAimBanner(`모래주머니 — 설치할 위치를 탭 (아군 거점 안 또는 아군 주변 16m · 15 CP · HP ${SANDBAG_HP})`);
+  else setAimBanner(`${def.label} — 배치할 위치를 탭 (새 병사 2 CP · 거점 반경 안 · 리스폰 ${RESPAWN_DELAY[k]}초 후 출현 · 최대 ${SQUAD_MAX}명)`);
 }
 
 // ---------------------------------------------------------------- 지프
@@ -687,6 +744,25 @@ el.btnContinue.addEventListener("click", () => {
 el.weatherBtns.forEach((b) => b.addEventListener("click", () => setWeather(b.dataset.w)));
 el.zoomBtns.forEach((b) => b.addEventListener("click", () => setZoomPreset(b.dataset.z)));
 
+// ---------------------------------------------------------------- M4-A 사운드 (첫 터치 unlock · 음소거 토글 · 백그라운드 suspend)
+function syncMuteBtn() {
+  el.btnMute.textContent = audio.muted ? "🔇" : "🔊";
+  el.btnMute.classList.toggle("off", audio.muted);
+  el.btnMute.setAttribute("aria-pressed", audio.muted ? "true" : "false");
+}
+function unlockAudio() { if (audio.unlock()) syncMuteBtn(); }
+window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
+window.addEventListener("touchstart", unlockAudio, { capture: true, passive: true });
+window.addEventListener("keydown", unlockAudio, { capture: true, passive: true });
+el.btnMute.addEventListener("click", (e) => {
+  e.stopPropagation();
+  unlockAudio();
+  audio.toggleMute();
+  syncMuteBtn();
+  flashHint(audio.muted ? "소리 꺼짐 (🔇)" : "소리 켜짐 (🔊)");
+});
+document.addEventListener("visibilitychange", () => audio.setHidden(document.hidden));
+
 function restart() {
   sim.reset();
   clearAim();
@@ -732,7 +808,7 @@ function dispatchTap(cx, cy) {
     const r = k === "sandbag" ? sim.cmdBuildSandbag(wp.x, wp.y) : sim.cmdReinforce(k, wp.x, wp.y);
     if (r.ok) {
       clearAim();
-      flashHint(k === "sandbag" ? "모래주머니 설치 완료 (-25 CP)" : `${REINFORCE[k].label} 배치 완료 (-${REINFORCE[k].cost} CP)`);
+      flashHint(k === "sandbag" ? `모래주머니 설치 완료 (-15 CP · HP ${SANDBAG_HP})` : `${REINFORCE[k].label} 증원 예약 (-2 CP · ${r.delay}초 후 ${r.spawnObjId === "hq" ? "본진" : "거점"}에서 출현)`);
     } else {
       flashHint(reasonText(r));
       if (!["not_in_ally_zone", "blocked", "too_close"].includes(r.reason)) clearAim();
@@ -936,6 +1012,17 @@ async function init() {
   const M3 = (window.__M3 = window.__M3 || {});
   M3.state = state;
   M3.sim = sim;
+  M3.audio = audio;
+  M3.consts = {
+    RESPAWN_DELAY, SPAWN_QUEUE, SANDBAG_HP, HASH_CELL, HASH_MAX_RANGE, FSM_STATES, AI_TICK_HZ,
+    REINFORCE, AUDIO_CAPS, AUDIO_MIN_GAP_MS, AUDIO_RANGE_M, SOUND_KINDS,
+  };
+  M3.audioInfo = () => audio.info();
+  M3.setMuted = (m) => { const v = audio.setMuted(m); syncMuteBtn(); return v; };
+  M3.toggleMute = () => { const v = audio.toggleMute(); syncMuteBtn(); return v; };
+  M3.drainSfx = drainSfx;
+  syncMuteBtn();
+  audio.preload("./assets/audio/").catch(() => {});
   M3.world = { W: WORLD_W, H: WORLD_H, ZOOM_MIN, ZOOM_MAX, ZOOM_DEFAULT, ZOOM_PRESETS, PX_AT_MAX };
   M3.scaleForZoom = scaleForZoom;
   M3.fitScale = fitScale;
@@ -1015,6 +1102,33 @@ async function init() {
       focusId: sim.focusId,
       combat: sim.combat,
       counts: sim.counts(),
+      respawn: {
+        total: sim.respawnQueue.length,
+        ally: sim.respawnQueue.filter((e) => e.team === 0).length,
+        axis: sim.respawnQueue.filter((e) => e.team === 1).length,
+        ready: sim.respawnQueue.filter((e) => e.ready).length,
+        entries: sim.respawnQueue.slice(0, 12).map((e) => ({
+          kind: e.kind, team: e.team, t: +e.t.toFixed(2), delay: e.delay, ready: e.ready,
+          spawnObjId: e.spawnObjId, manual: e.manual, assault: e.assault,
+        })),
+        queues: sim.objectives.map((o) => ({
+          id: o.id, spawnCd: +o.spawnCd.toFixed(2), spawnCount: o.spawnCount,
+          slots: (o.id === "hq" || o.id === "axis") ? SPAWN_QUEUE.hqSlots : SPAWN_QUEUE.objSlots,
+          interval: (o.id === "hq" || o.id === "axis") ? SPAWN_QUEUE.hqInterval : SPAWN_QUEUE.objInterval,
+        })),
+      },
+      sandbagInfo: sim.sandbags.map((s) => ({ x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, barT: +(s.barT || 0).toFixed(2) })),
+      impacts: { ...sim.stats.impacts },
+      impactMarks: sim.impactMarks.length,
+      particleKinds: sim.particles.reduce((acc, p) => { acc[p.kind] = (acc[p.kind] || 0) + 1; return acc; }, {}),
+      fsm: {
+        states: FSM_STATES,
+        counts: sim.units.filter((u) => u.alive).reduce((acc, u) => { acc[u.fsm] = (acc[u.fsm] || 0) + 1; return acc; }, {}),
+        byState: { ...sim.stats.fsmByState }, transitions: sim.stats.fsmTransitions,
+      },
+      ai: { ticks: sim.aiTicks, hz: AI_TICK_HZ, acc: sim.aiAcc, hash: sim.hash.stats() },
+      sfx: { ...sim.stats.sfx },
+      audio: audio.info(),
       jeep: {
         x: sim.jeep.x, y: sim.jeep.y, heading: sim.jeep.heading, speed: sim.jeep.speed,
         moving: sim.jeep.moving, pathLen: sim.jeep.path.length, dest: sim.jeep.dest,
